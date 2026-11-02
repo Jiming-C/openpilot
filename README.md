@@ -85,8 +85,9 @@ crash showed on the road.
 
 In any gear taller than the optimal one, a yellow box beside the numeral names the gear to drop to:
 2nd here, in 5th at 38 mph. It only ever points down, holds through the clutch so it does not blink
-off mid-downshift, and clears once you are in that gear. Lugging the engine, it blinks, taking over
-from the old downshift arrow.
+off mid-downshift, and clears once you are in that gear. Lugging the engine, it flashes, taking over
+from the old downshift arrow. Full gauge only: with openpilot steering you are not planning a pull,
+so it stays off and the downshift arrow handles lugging there.
 
 The bands are modeled, not measured, because the logs hold under a second of full throttle. A
 full-throttle simulation on Honda's published curve (192 lb-ft from 1800 to 5000 rpm, 200 hp at 6000),
@@ -100,8 +101,8 @@ mph, 2nd below 42, 3rd below 69, 4th below 95. That is not the lowest gear under
 ![the steering-only layout](docs/civic-si/steering-only.png)
 
 With MADS steering (the cyan border) you are still on the clutch and the shifter, so the gauge stays,
-moved to the right edge with the camera back: a vertical rev bar, the numeral, the shift arrows and
-the optimal-gear box. It used to disappear in this mode while the shift beeps kept sounding.
+moved to the right edge with the camera back: a vertical rev bar, the numeral and the shift arrows.
+It used to disappear in this mode while the shift beeps kept sounding.
 
 ### Cost
 
