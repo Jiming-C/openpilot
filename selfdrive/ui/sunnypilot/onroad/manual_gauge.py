@@ -246,8 +246,10 @@ ARROW_RC = 0.10
 ARROW_DRIFT = 7.0               # px of travel, scaled with the arrow
 ARROW_DRIFT_HZ = 1.4
 
-# The optimal gear for a full-throttle pull from this road speed, shown as a small yellow box
-# beside the numeral whenever you are moving in a gear above it. From a WOT simulation on Honda's
+# The optimal gear for a full-throttle pull from this road speed, shown as a yellow box beside the
+# numeral whenever you are moving in a gear above it. Full gauge only: with openpilot steering you
+# are not planning a pull, so the steering-only layout leaves it out (and keeps its lugging arrow,
+# which the box otherwise stands in for). From a WOT simulation on Honda's
 # published curve (192 lb-ft 1800-5000, 200 hp at 6000) with the ratios above and a 0.4s shift:
 # each band is where starting a 15 mph pull in that gear beats every other gear. It is NOT just
 # the lowest gear under the red line - 2nd at 48 mph lands at 5900, and the gear is spent before
@@ -257,14 +259,11 @@ OPT_GEAR_MPH = ((18.0, 1), (42.0, 2), (69.0, 3), (95.0, 4))   # below this speed
 OPT_TOP_GEAR = 5
 OPT_MIN_SPEED = 2.2             # m/s, ~5 mph: nothing to pull from below this
 OPT_RC = 0.10
-OPT_BOX_W = 38
-OPT_BOX_H = 44
-OPT_FONT = 32
+OPT_BOX_W = 57                  # 1.5x the first cut, which read as a footnote at a glance
+OPT_BOX_H = 66
+OPT_FONT = 48
 OPT_GAP = 4                     # numeral to box
 OPT_CAP = 0.235                 # the digit's cap line, as a fraction of the font's line box
-OPT_COMPACT_W = 30              # steering-only: left of the small numeral, the bar is on its right
-OPT_COMPACT_H = 34
-OPT_COMPACT_FONT = 24
 
 # A change of gear kicks the numeral and settles, so a shift registers even in peripheral vision.
 GEAR_POP = 0.10                 # fraction of GEAR_SIZE
@@ -575,7 +574,9 @@ class ManualGauge:
     # move is to hold it to the red line, which the bar and the up arrow are saying. Through a
     # shift - clutch down, the last gear still held - keep saying it, or it blinks off
     # mid-downshift. Once the hold lets go to N there is no shift in progress, and it drops.
-    if raw != 0 or gear == GEAR_CLUTCH:
+    if not full:
+      self._opt_on = False        # not with openpilot steering - see OPT_GEAR_MPH
+    elif raw != 0 or gear == GEAR_CLUTCH:
       self._opt_gear = _optimal_gear(v_ego)
       self._opt_on = 1 <= gear <= 6 and 0 < self._opt_gear < gear
     if self._opt_on:
@@ -761,7 +762,7 @@ class ManualGauge:
   def _render_compact(self, rect: rl.Rectangle, fade: float) -> None:
     """Steering-only: the camera stays up and the gauge moves to the right edge, a vertical
     rev bar with the numeral beside it. Same colors, escalation and arrows as the full gauge,
-    so it reads the same way at a glance; no traction or watch dot, which need the room."""
+    so it reads the same way at a glance; no traction, watch dot or optimal-gear box."""
     rpm = max(0.0, self._rpm_filter.x)
     in_gear = 1 <= self._gear <= 6
     flash, edge, edge_a = self._escalation(rpm, in_gear)
@@ -791,9 +792,6 @@ class ManualGauge:
       rl.draw_text_ex(self._font_bold, label, rl.Vector2(pos.x + dx, pos.y + dy), COMPACT_GEAR_SIZE, 0, shadow)
     rl.draw_text_ex(self._font_bold, label, pos, COMPACT_GEAR_SIZE, 0,
                     _with_alpha(_gear_color(rpm, in_gear), alpha))
-    if self._opt.x > 0.004:
-      self._draw_optimal(pos.x - OPT_GAP - OPT_COMPACT_W, pos.y + txt.y * OPT_CAP, OPT_COMPACT_W,
-                         OPT_COMPACT_H, OPT_COMPACT_FONT, self._optimal_alpha(fade))
 
     self._draw_hints(bx - COMPACT_HINT_X, rect.y + COMPACT_HINT_Y, COMPACT_HINT_SIZE, rpm, alpha, fade)
 
