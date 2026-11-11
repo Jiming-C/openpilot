@@ -163,6 +163,35 @@ SWEEP_SETTLE = 0.45
 SWEEP_STROKE = SWEEP_UP + SWEEP_DOWN
 SWEEP_TOTAL = SWEEP_STROKE + SWEEP_SETTLE
 
+# Before the sweep, once per boot: Clawd climbs out of the rev bar, throws each instrument into
+# its place, and dives back in, and the splash is what sets the sweep off. The instruments sit
+# unlit until then, so the sweep that follows is still the self-test it always was. He is drawn
+# from the block glyphs of his terminal self, one rectangle per quadrant, with a few of the old
+# animation rules doing the work: he stretches on the way up and squashes on landing, winds up
+# before each throw, his arms trail him into the dive. Pulling away cuts him short - see update().
+CLAWD_COLOR = rl.Color(217, 119, 87, 255)
+CLAWD_UX = 10.0                 # one quadrant of a terminal cell, which is taller than it is wide
+CLAWD_UY = 17.5
+CLAWD_X = -8                    # off the center line, to stay clear of the wheels
+CLAWD_RISE = 0.30               # seconds: up out of the bar...
+CLAWD_LAND = 0.42               # ...and settled on it
+CLAWD_LOOK = 0.80               # looks both ways and blinks until here
+CLAWD_WAVE = 1.24               # then waves until here
+# when he lets go of each instrument, how long it flies, what it is, which arm (-1 left, 1 right)
+CLAWD_THROWS = ((1.42, 0.36, "gear", -1), (1.92, 0.30, "wheel_l", 1),
+                (2.30, 0.30, "wheel_r", 1), (2.68, 0.30, "dot", 1))
+CLAWD_WINDUP = 0.16             # the crouch toward the target before each throw
+CLAWD_FOLLOW = 0.26             # and the arm coming back down after it
+CLAWD_LOB = 70                  # px of arc on a throw
+CLAWD_BOUNCE = 3.06             # two happy bounces from here
+CLAWD_REST = 3.44               # a breath and a blink
+CLAWD_CROUCH = 3.64
+CLAWD_HOP = 3.76
+CLAWD_DIVE = 3.90
+CLAWD_T = 4.16                  # under the bar: the sweep starts
+CLAWD_SPLASH_T = 0.5            # the ripple and the drops, over the start of the sweep
+INTRO_TOTAL = CLAWD_T + SWEEP_TOTAL
+
 
 # The standing state of sunnypilot's green-light / lead-departure watch, as one dot under the
 # wheels. It does NOT read the traffic light: nothing on the car or in the driving model reports
@@ -182,16 +211,22 @@ E2E_TRIGGER_T = 0.3             # TRIGGER_TIMER_THRESHOLD: held this long, it fi
 E2E_LEAD_ARM_T = 1.0            # that close lead has to stay this long to arm the watch
 E2E_SETTLE = 2.0                # seconds since moving before either watch arms
 E2E_PARAMS_PERIOD = 3.0         # PARAMS_UPDATE_PERIOD: how often the toggles are re-read
+# What is DRAWN lags the watch a little, on purpose. The watch itself bounces: the green-light one
+# only runs with no lead, and radarState's lead flickers at a standstill, so it disarms and re-arms
+# several times a second; a touch of throttle at the line drops it for under a second; the model's
+# horizon hovers on its threshold. Drawn raw, the dot popped in 5 of 7 logged stops, 34 times in
+# all (24 in one 28s stop), and the wheels resized with it every time. So the dot waits for the
+# watch to hold before it appears, rides through short dropouts while still stopped, and keeps
+# amber up long enough to read. Moving clears it at once; green is still only the planner's word.
+SIGNAL_APPEAR_T = 0.3           # the watch has to hold this long before the dot comes up
+SIGNAL_LINGER_T = 1.5           # and may drop out this long, standing still, before it goes
+SIGNAL_SOON_MIN_T = 0.5         # amber, once shown, stays at least this long
 
 LIGHT_R = 21
 LIGHT_Y = 160                   # center, down from the top of the rect
 LIGHT_DIM = 0.18                # grey, when there is nothing to watch
-# Only while it is red and waiting. Amber and green are momentary and read for themselves;
-# red is the one that sits there, and a bare dot does not say what it is doing. "Staged" is
-# the drag racing term for sitting at the line with the beams broken, waiting for the tree -
-# which is exactly the state, and unlike "armed" it does not imply this knows about the lamp.
-LIGHT_LABEL = "STAGED"
-LIGHT_LABEL_GAP = 10
+# No caption: red sitting there, amber, then green on the chime says it without one, and the word
+# was one more thing blinking whenever the watch bounced.
 
 LABEL_SIZE = 18                 # the TRACTION caption
 LABEL_GAP = 12                  # clears a wheel turned to full lock, which reaches ~7px lower
@@ -332,6 +367,24 @@ def _e2e_step(state: int, enabled: bool, allowed: bool, fired: bool) -> int:
   return E2E_ARMED if allowed and enabled else E2E_INACTIVE
 
 
+def _seg(t: float, a: float, b: float) -> float:
+  """How far t is from a to b, clamped to 0-1."""
+  return min(1.0, max(0.0, (t - a) / (b - a)))
+
+
+def _smooth(x: float) -> float:
+  return x * x * (3.0 - 2.0 * x)
+
+
+def _out_cubic(x: float) -> float:
+  return 1.0 - (1.0 - x) ** 3
+
+
+def _out_back(x: float, s: float = 1.9) -> float:
+  """Ease out past the target and settle back onto it."""
+  return 1.0 + (s + 1.0) * (x - 1.0) ** 3 + s * (x - 1.0) ** 2
+
+
 def _launch_slip(front: float, ground: float) -> float:
   """Below SLIP_MIN_SPEED: a front wheel's spin in kph if it is unmistakable, otherwise none."""
   over = (front - ground) * 3.6
@@ -454,6 +507,9 @@ class ManualGauge:
     self._lead_arm_t = 0.0
     self._lead_min = -1.0
     self._fired = False
+    self._watch_on_t = 0.0        # how long the watch has held / been gone, for the drawn dot
+    self._watch_off_t = 0.0
+    self._soon_until = 0.0
     self._params = Params()
     self._params_t: float | None = None
     self._green_enabled = True
@@ -523,7 +579,7 @@ class ManualGauge:
 
     # Before the visibility gate: the dot mirrors the planner's watch, which keeps its own
     # clock whatever is on screen. Tracked only while drawn, an alert covering a stop froze the
-    # stopped timer, and the dot came back already STAGED up to 2s before the planner armed.
+    # stopped timer, and the dot came back already red up to 2s before the planner armed.
     self._update_signal(cs, now)
 
     # an alert owns the screen - it draws first and we would paint over it
@@ -545,6 +601,8 @@ class ManualGauge:
     # the sweep is the full gauge's self-test, so it waits until that layout is the one up
     if visible and full and not self._sweep_done and self._sweep_start is None:
       self._sweep_start = now
+    if self._sweep_start is not None and not self._sweep_done and v_ego >= MIN_TRUST_SPEED:
+      self._sweep_done = True     # pulled away mid-intro: the gauge matters more than the show
     if not visible:
       return
 
@@ -655,13 +713,30 @@ class ManualGauge:
 
     watches = (self._green_state, self._depart_state)
     if self._fired:
-      self._signal = SIGNAL_GO
+      raw = SIGNAL_GO
     elif self._green_t > 0.0 or self._depart_t > 0.0 or E2E_CONSUMED in watches:
-      self._signal = SIGNAL_SOON
+      raw = SIGNAL_SOON
     elif E2E_ARMED in watches:
-      self._signal = SIGNAL_WAIT
+      raw = SIGNAL_WAIT
     else:
-      self._signal = SIGNAL_OFF
+      raw = SIGNAL_OFF
+
+    # the drawn dot: see SIGNAL_APPEAR_T
+    if raw == SIGNAL_OFF:
+      self._watch_on_t = 0.0
+      self._watch_off_t += dt
+      if moving or self._watch_off_t >= SIGNAL_LINGER_T:
+        self._signal = SIGNAL_OFF
+    else:
+      self._watch_off_t = 0.0
+      self._watch_on_t += dt
+      if raw == SIGNAL_GO:
+        self._signal = SIGNAL_GO
+      elif self._signal != SIGNAL_OFF or self._watch_on_t >= SIGNAL_APPEAR_T:
+        if raw == SIGNAL_SOON:
+          self._signal, self._soon_until = SIGNAL_SOON, now + SIGNAL_SOON_MIN_T
+        elif not (self._signal == SIGNAL_SOON and now < self._soon_until):
+          self._signal = SIGNAL_WAIT
 
   def _update_slip(self, cs, cs_sp) -> None:
     """Front wheelspin against the undriven rears, with the cornering geometry removed."""
@@ -717,9 +792,15 @@ class ManualGauge:
     # AFTER this widget to keep them out from under the scrim.
     rl.draw_rectangle_rec(rect, _with_alpha(COL_BLACK, SCRIM_ALPHA * fade))
 
-    sweep = self._sweep_phase()
+    intro = self._sweep_phase()
+    if intro is not None and intro < CLAWD_T:
+      self._render_clawd(rect, intro, fade)
+      return
+    sweep = None if intro is None else intro - CLAWD_T
     if sweep is not None and sweep < SWEEP_STROKE:
       self._render_sweep(rect, sweep, fade)
+      if sweep < CLAWD_SPLASH_T:
+        self._draw_splash(rect, sweep, fade)
       return
     # 0 the instant the stroke ends, 1 once the gauge is fully live. Everything below reads
     # its color through this, so the sweep dissolves into the real values instead of cutting.
@@ -842,14 +923,164 @@ class ManualGauge:
                     _with_alpha(COL_BLACK, alpha))
 
   def _sweep_phase(self) -> float | None:
-    """Seconds into the one-shot startup sweep, or None once it has run."""
+    """Seconds into the one-shot startup intro - Clawd, then the sweep - or None once it has run."""
     if self._sweep_done or self._sweep_start is None:
       return None
     t = rl.get_time() - self._sweep_start
-    if t >= SWEEP_TOTAL:
+    if t >= INTRO_TOTAL:
       self._sweep_done = True
       return None
     return t
+
+  def _render_clawd(self, rect: rl.Rectangle, t: float, fade: float) -> None:
+    """Clawd's act, t seconds in. See CLAWD_COLOR for the story; this is the timeline."""
+    cx = rect.x + rect.width / 2 + CLAWD_X
+    bar_y = rect.y + rect.height - BAR_BOTTOM - BAR_H
+    ground = bar_y - 2                                  # he stands on the bar
+    hidden = ground + 5 * CLAWD_UY + 6                  # all of him under it
+    y, sx, sy, eye, blink, arm_l, arm_r, step = ground, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0
+
+    if t < CLAWD_RISE:                                  # up: stretched, overshooting, arms lagging
+      u = _seg(t, 0.0, CLAWD_RISE)
+      y = hidden + (ground - hidden) * _out_back(u)
+      sy, sx = 1 + 0.16 * (1 - u), 1 - 0.09 * (1 - u)
+      arm_l = arm_r = -0.6 * (1 - u)
+    elif t < CLAWD_LAND:                                # lands: squash and settle
+      q = math.sin(_seg(t, CLAWD_RISE, CLAWD_LAND) * math.pi)
+      sy, sx = 1 - 0.12 * q, 1 + 0.08 * q
+    elif t < CLAWD_LOOK:                                # looks left, looks right, blinks
+      eye = -0.5 * math.sin(_seg(t, CLAWD_LAND, CLAWD_LOOK) * math.pi * 2)
+      blink = math.sin(_seg(t, CLAWD_LOOK - 0.10, CLAWD_LOOK) * math.pi)
+    elif t < CLAWD_WAVE:                                # waves, shuffling his feet
+      u = _seg(t, CLAWD_LOOK, CLAWD_WAVE)
+      arm_r = 1.1 * _smooth(_seg(u, 0.0, 0.25)) * (1 - _smooth(_seg(u, 0.8, 1.0)))
+      if 0.2 < u < 0.8:
+        arm_r += 0.35 * math.sin(u * math.pi * 5)
+      step = u * 1.5
+    elif t < CLAWD_BOUNCE:                              # the throws: wind up, fling, follow through
+      for t_go, _, _, side in CLAWD_THROWS:
+        if t_go - CLAWD_WINDUP <= t < t_go:
+          q = _smooth(_seg(t, t_go - CLAWD_WINDUP, t_go))
+          sy, sx, eye, arm = 1 - 0.14 * q, 1 + 0.08 * q, 0.5 * side * q, -0.4 * q
+        elif t_go <= t < t_go + CLAWD_FOLLOW:
+          q = _seg(t, t_go, t_go + CLAWD_FOLLOW)
+          sy, sx, eye, arm = 1 + 0.10 * (1 - q), 1 - 0.05 * (1 - q), 0.5 * side * (1 - _smooth(q)), 1.7 * (1 - _smooth(q))
+        else:
+          continue
+        if side < 0:
+          arm_l = arm
+        else:
+          arm_r = arm
+    elif t < CLAWD_REST:                                # two happy bounces at the finished dash
+      air = math.sin(((_seg(t, CLAWD_BOUNCE, CLAWD_REST) * 2) % 1.0) * math.pi)
+      y = ground - 13 * air
+      sy, sx = 0.90 + 0.20 * air, 1.06 - 0.10 * air
+      arm_l = arm_r = 0.9 * air
+    elif t < CLAWD_CROUCH:                              # a breath, a blink
+      u = _seg(t, CLAWD_REST, CLAWD_CROUCH)
+      br = math.sin(u * math.pi)
+      sy, sx = 1 + 0.03 * br, 1 - 0.02 * br
+      blink = math.sin(_seg(u, 0.15, 0.45) * math.pi)
+    elif t < CLAWD_HOP:                                 # anticipation: down before up
+      q = _smooth(_seg(t, CLAWD_CROUCH, CLAWD_HOP))
+      sy, sx = 1 - 0.22 * q, 1 + 0.13 * q
+      arm_l = arm_r = -0.3 * q
+    elif t < CLAWD_DIVE:                                # hops off the bar, arms thrown up
+      u = _seg(t, CLAWD_HOP, CLAWD_DIVE)
+      y = ground - 20 * math.sin(u * math.pi * 0.5)
+      sy, sx = 0.78 + 0.40 * _out_cubic(u), 1.13 - 0.20 * _out_cubic(u)
+      arm_l = arm_r = 1.4 * _out_cubic(u)
+    else:                                               # and straight down into it, arms trailing
+      u = _seg(t, CLAWD_DIVE, CLAWD_T)
+      y = (ground - 20) + (hidden + 30 - (ground - 20)) * u ** 3
+      sy, sx, blink = 1.18, 0.93, 1.0
+      arm_l = arm_r = 1.4 + 0.6 * u
+
+    # what he has thrown so far goes behind him, so each one comes out from his raised arm
+    hand_y = ground - 3.2 * CLAWD_UY
+    self._draw_thrown(rect, t, cx - 7.5 * CLAWD_UX, cx + 7.5 * CLAWD_UX, hand_y, fade)
+    self._draw_clawd(cx, y, sx, sy, eye, blink, arm_l, arm_r, step, fade)
+    # everything under the bar's top edge is out of sight, and the bar goes back on top
+    rl.draw_rectangle_rec(rl.Rectangle(rect.x, bar_y, rect.width, rect.height - (bar_y - rect.y)),
+                          _with_alpha(COL_BLACK, SCRIM_ALPHA * fade))
+    self._draw_bar(rect.x + MARGIN_X, bar_y, rect.width - 2 * MARGIN_X, 0.0, COL_OK, FG_ALPHA * fade, fade)
+
+  def _draw_clawd(self, cx: float, feet_y: float, sx: float, sy: float, eye: float, blink: float,
+                  arm_l: float, arm_r: float, step: float, fade: float) -> None:
+    """The rig: a body block, two eyes, two arm nubs, four feet, on an 18x5 grid of quadrants
+    (columns 1-16 used, 9 the center line). Scaled about his feet, so a squash stays on the bar."""
+    ux, uy = CLAWD_UX * sx, CLAWD_UY * sy
+    body = _with_alpha(CLAWD_COLOR, FG_ALPHA * fade)
+
+    def block(col: float, row: float, w: float, h: float, color: rl.Color = body) -> None:
+      rl.draw_rectangle_rec(rl.Rectangle(cx + (col - 9) * ux, feet_y - (5 - row) * uy, w * ux, h * uy), color)
+
+    block(3, 0, 12, 4)
+    block(1, 2 - arm_l, 2, 1)
+    block(15, 2 - arm_r, 2, 1)
+    for i, col in enumerate((4, 6, 11, 13)):            # alternate feet lift when he shuffles
+      lift = 0.45 * max(0.0, math.sin(step * math.pi * 2 + (i % 2) * math.pi)) if step else 0.0
+      block(col, 4, 1, 1 - lift)
+    eye_h = 1.0 - 0.85 * blink
+    for col in (5, 12):                                 # the eyes are holes in the body
+      block(col + eye, 1 + (1 - eye_h) / 2, 1, eye_h, _with_alpha(COL_BLACK, fade))
+
+  def _draw_thrown(self, rect: rl.Rectangle, t: float, hand_l: float, hand_r: float, hand_y: float, fade: float) -> None:
+    """Each instrument from the moment it leaves his arm: lobbed to where the sweep will draw it,
+    growing as it goes, a pop on landing, then cooling from his orange to unlit grey."""
+    bar_y = rect.y + rect.height - BAR_BOTTOM - BAR_H
+    label = _gear_label(self._gear)
+    txt = measure_text_cached(self._font_bold, label, GEAR_SIZE)
+    right = rect.x + rect.width - MARGIN_X
+    x0 = right - (2 * WHEEL_W + WHEEL_GAP)
+    wheel_y = rect.y + WHEEL_Y + WHEEL_H / 2.0
+    homes = {"gear": (rect.x + GEAR_X + txt.x / 2, bar_y - GEAR_GAP - txt.y / 2),
+             "wheel_l": (x0 + WHEEL_W / 2.0, wheel_y),
+             "wheel_r": (x0 + WHEEL_W + WHEEL_GAP + WHEEL_W / 2.0, wheel_y),
+             "dot": (right - LIGHT_R, rect.y + LIGHT_Y)}
+    for t_go, fly, name, side in CLAWD_THROWS:
+      if t < t_go:
+        continue
+      u = _seg(t, t_go, t_go + fly)
+      hx, hy = homes[name]
+      sx0 = hand_l if side < 0 else hand_r
+      x = sx0 + (hx - sx0) * _smooth(u)
+      y = hand_y + (hy - hand_y) * u - CLAWD_LOB * math.sin(u * math.pi)
+      scale = 0.22 + 0.78 * _out_cubic(u)
+      if u >= 1.0:
+        scale *= 1 + 0.14 * math.sin(_seg(t, t_go + fly, t_go + fly + 0.16) * math.pi)
+      cool = _seg(t, t_go + fly, t_go + fly + 0.22)
+      color = _lerp_color(CLAWD_COLOR, COL_WHITE, cool)
+      a = (0.95 - 0.60 * cool) * fade
+      if name == "gear":
+        size = GEAR_SIZE * scale
+        tv = measure_text_cached(self._font_bold, label, size)
+        rl.draw_text_ex(self._font_bold, label, rl.Vector2(x - tv.x / 2, y - tv.y / 2), size, 0, _with_alpha(color, a))
+      elif name == "dot":
+        rl.draw_circle(int(x), int(y), LIGHT_R * scale, _with_alpha(color, a))
+      else:
+        _fill_poly(_wheel_poly(x, y, WHEEL_W * scale, WHEEL_H * scale), color, a)
+        if name == "wheel_r" and u >= 1.0:              # the caption comes with the second wheel
+          cap = "TRACTION"
+          cv = measure_text_cached(self._font_semi, cap, LABEL_SIZE)
+          rl.draw_text_ex(self._font_semi, cap, rl.Vector2(right - cv.x, rect.y + WHEEL_Y + WHEEL_H + LABEL_GAP),
+                          LABEL_SIZE, 0, _with_alpha(COL_WHITE, 0.35 * cool * fade))
+
+  def _draw_splash(self, rect: rl.Rectangle, ts: float, fade: float) -> None:
+    """Follow-through once he is under: a ripple of his orange runs out along the bar and three
+    drops hop out of it, over the first moments of the sweep."""
+    cx = rect.x + rect.width / 2 + CLAWD_X
+    bar_y = rect.y + rect.height - BAR_BOTTOM - BAR_H
+    u = _seg(ts, 0.0, 0.42)
+    if u < 1.0:
+      half = (rect.width / 2 - MARGIN_X) * _out_cubic(u)
+      rl.draw_rectangle_rounded(rl.Rectangle(cx - half, bar_y, 2 * half, BAR_H), 1.0, 12,
+                                _with_alpha(CLAWD_COLOR, 0.85 * (1 - u) ** 1.5 * fade))
+    for vx, vy, size in ((-70, -230, 9), (20, -290, 11), (85, -200, 8)):
+      y = bar_y - 4 + vy * ts + 750 * ts * ts          # a hop under gravity
+      if y < bar_y - 2:
+        rl.draw_rectangle_rec(rl.Rectangle(cx + vx * ts - size / 2, y - size, size, size),
+                              _with_alpha(CLAWD_COLOR, FG_ALPHA * fade))
 
   def _render_sweep(self, rect: rl.Rectangle, t: float, fade: float) -> None:
     """The startup sweep: bar up to redline carrying the up arrow, back down carrying the down
@@ -966,12 +1197,6 @@ class ManualGauge:
     cx = rect.x + rect.width - MARGIN_X - LIGHT_R
     cy = rect.y + LIGHT_Y
     rl.draw_circle(int(cx), int(cy), r, _with_alpha(color, a * fade))
-
-    if self._signal == SIGNAL_WAIT:
-      tv = measure_text_cached(self._font_semi, LIGHT_LABEL, LABEL_SIZE)
-      rl.draw_text_ex(self._font_semi, LIGHT_LABEL,
-                      rl.Vector2(cx - LIGHT_R - LIGHT_LABEL_GAP - tv.x, cy - tv.y / 2.0),
-                      LABEL_SIZE, 0, _with_alpha(color, a * fade * 0.85))
 
   def _draw_edge_glow(self, rect: rl.Rectangle, color: rl.Color, alpha: float) -> None:
     """Glow in from all four edges rather than washing the whole view. Corners get both passes,
