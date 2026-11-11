@@ -24,9 +24,11 @@ Green to 4800 rpm, amber from there, red at 5900 against a 6500 redline. A line 
 4800 and 5900, drawn in the color it switches to until the fill reaches it and a dark cut after, so
 the shift point is visible before the color changes.
 
-![startup sweep](docs/civic-si/startup.gif)
+![startup](docs/civic-si/startup.gif)
 
-Every element sweeps once at startup, so a dead one is obvious before you pull out.
+At startup Clawd climbs out of the rev bar, throws each instrument into its place and dives back in.
+The splash sets off a sweep of every element, so a dead one is obvious before you pull out. It plays
+once per boot, and pulling away cuts it short.
 
 ![green through amber to red](docs/civic-si/shift-light.png)
 
@@ -68,7 +70,7 @@ differential leaning on the unloaded side rather than a turn being mistaken for 
 
 ![the staged dot](docs/civic-si/staged.png)
 
-Stopped at a light, a dot sits by the traction panel under a `STAGED` label, turns amber once the
+Stopped at a light, a red dot sits by the traction panel, turns amber once the
 way ahead opens, and goes green when sunnypilot's own green-light or lead-departure alert fires. It
 is a readout of an existing signal, not a new detector. It runs the same rules as that watch, with
 the same two settings toggles, so amber means the chime is 0.3 s out.
