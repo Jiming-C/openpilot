@@ -165,7 +165,12 @@ class Controls(ControlsExt):
     # Yield-on-override, see __init__. Same counter as CarStateBase.update_steering_pressed, but only
     # for the yield, so the raw steeringPressed everything else reads stays immediate.
     # Only scales the torque path (Honda is torque-controlled); MADS stays engaged.
-    self.steer_yield_cnt += 1 if CS.steeringPressed else -1
+    # Starts only when the driver steers against us: helping us into a corner used to cut our torque to zero too,
+    # right when we were asking for all of it (logs, Dec 2026), and left the driver holding the corner alone.
+    # Once yielded, any press keeps it: holding their own line in a curve pushes the same way we want to go.
+    yielding = self.steer_yield_cnt > STEER_YIELD_FRAMES
+    opposing = CS.steeringPressed and (yielding or CS.steeringTorque * steer < 0)
+    self.steer_yield_cnt += 1 if opposing else -1
     self.steer_yield_cnt = min(max(self.steer_yield_cnt, 0), STEER_YIELD_FRAMES * 2 + 1)
     if CC.latActive and self.steer_yield_cnt > STEER_YIELD_FRAMES:
       self.steer_override_factor = max(0.0, self.steer_override_factor - DT_CTRL / 0.3)
