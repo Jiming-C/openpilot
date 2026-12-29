@@ -26,6 +26,10 @@ V_CRUISE_MIN = 8
 V_CRUISE_MAX = 145
 V_CRUISE_UNSET = 255
 
+# With ICBM the car's own cruise applies the driver's presses, so its display says what they asked for. It lags the button
+# by up to ~0.6 s (Civic Si logs). ICBM waits longer than this before it presses anything, see its INACTIVE_TIMER.
+ICBM_SETTLE_FRAMES = 100
+
 
 def update_manual_button_timers(CS: car.CarState, button_timers: dict[car.CarState.ButtonEvent.Type, int]) -> None:
   # increment timer for buttons still pressed
@@ -54,6 +58,11 @@ class VCruiseHelperSP:
     self.long_increment = self.params.get("CustomAccLongPressIncrement", return_default=True)
 
     self.enable_button_timers = CRUISE_BUTTON_TIMER
+
+    # ICBM on a car whose own cruise holds the set speed
+    self.icbm_button_held = False
+    self.icbm_settle = ICBM_SETTLE_FRAMES
+    self.icbm_restore_kph = 0.
 
     # Speed Limit Assist
     self.sla_state = SpeedLimitAssistState.disabled
@@ -107,6 +116,41 @@ class VCruiseHelperSP:
       return enabled and self.enabled_prev
 
     return enabled
+
+  def reset_v_cruise_icbm(self) -> None:
+    self.icbm_button_held = False
+    self.icbm_settle = ICBM_SETTLE_FRAMES
+    self.icbm_restore_kph = 0.
+
+  def update_v_cruise_icbm(self, CS: car.CarState) -> None:
+    """The driver's set speed, which ICBM may press down from but never past. It is whatever the car shows once the driver
+    has engaged or pressed a button. Counting presses here instead left it unset (then 90 mph) or at the last drive's
+    speed when the car showed its set speed a moment after engaging."""
+    for b in CS.buttonEvents:
+      if b.type in (ButtonType.accelCruise, ButtonType.resumeCruise, ButtonType.decelCruise, ButtonType.setCruise):
+        raising = b.type in (ButtonType.accelCruise, ButtonType.resumeCruise)
+        if not raising:
+          self.icbm_restore_kph = 0.
+        elif b.pressed and self.icbm_settle == 0:
+          # + while ICBM holds it lower: they want their own speed back, not one more than the lowered one
+          self.icbm_restore_kph = self.v_cruise_kph
+        self.icbm_button_held = b.pressed
+        self.icbm_settle = ICBM_SETTLE_FRAMES
+
+    if self.icbm_settle == 0:
+      return
+
+    shown_kph = CS.cruiseState.speed * CV.MS_TO_KPH
+    if shown_kph <= 0:
+      self.v_cruise_kph = V_CRUISE_UNSET
+      return  # nothing to settle on yet
+
+    if not self.icbm_button_held:
+      self.icbm_settle -= 1
+    self.v_cruise_kph = shown_kph
+    if self.icbm_settle == 0:
+      self.v_cruise_kph = max(shown_kph, self.icbm_restore_kph)
+      self.icbm_restore_kph = 0.
 
   def update_speed_limit_assist(self, is_metric, LP_SP: custom.LongitudinalPlanSP) -> None:
     resolver = LP_SP.speedLimit.resolver

@@ -50,7 +50,12 @@ class VCruiseHelper(VCruiseHelperSP):
     _enabled = self.update_enabled_state(CS, enabled)
 
     if CS.cruiseState.available:
-      if not self.CP.pcmCruise or (not self.CP_SP.pcmCruiseSpeed and _enabled):
+      if self.CP.pcmCruise and not self.CP_SP.pcmCruiseSpeed and enabled:
+        # the car's own cruise holds the set speed and ICBM presses its buttons
+        self.update_v_cruise_icbm(CS)
+        self.update_speed_limit_assist_v_cruise_non_pcm()
+        self.v_cruise_cluster_kph = self.v_cruise_kph
+      elif not self.CP.pcmCruise:
         # if stock cruise is completely disabled, then we can use our own set speed logic
         self._update_v_cruise_non_pcm(CS, _enabled, is_metric)
         self.update_speed_limit_assist_v_cruise_non_pcm()
@@ -67,6 +72,9 @@ class VCruiseHelper(VCruiseHelperSP):
     else:
       self.v_cruise_kph = V_CRUISE_UNSET
       self.v_cruise_cluster_kph = V_CRUISE_UNSET
+
+    if not enabled or not CS.cruiseState.available:
+      self.reset_v_cruise_icbm()
 
     if not self.CP.pcmCruise or not self.CP_SP.pcmCruiseSpeed:
       self.update_button_timers(CS, enabled)

@@ -18,7 +18,14 @@ SendButtonState = custom.IntelligentCruiseButtonManagement.SendButtonState
 
 ALLOWED_SPEED_THRESHOLD = 1.8  # m/s, ~4 MPH
 HYST_GAP = 0.0  # currently disabled; TODO-SP: might need to be brand-specific
-INACTIVE_TIMER = 0.4
+INACTIVE_TIMER = 1.2  # s after engaging or a driver press, longer than the car takes to show the new set speed
+V_CRUISE_UNSET = 255  # km/h
+
+# A press is a short tap, then wait for the car to show it. Holding the button is a different command on some cars (Honda: 5 mph).
+TAP_FRAMES = 15  # 0.15 s, a driver's tap is 0.1-0.2 s
+TAP_GAP_FRAMES = 10  # the button has to come back up between taps
+TAP_TIMEOUT_FRAMES = 60  # from the release, for the car to show the change
+MAX_IGNORED_TAPS = 5  # then stop until the driver presses a button or engages again
 
 
 SEND_BUTTONS = {
@@ -47,7 +54,14 @@ class IntelligentCruiseButtonManagement:
     self.v_target_ms_last = 0.0
     self.is_metric = False
 
-    self.cruise_button_timers = CRUISE_BUTTON_TIMER
+    self.cruise_button_timers = dict(CRUISE_BUTTON_TIMER)
+
+    self.tap_button = SendButtonState.none
+    self.tap_frame = 0
+    self.tap_start_speed = 0
+    self.ignored_taps = 0
+    self.tap_step = 1  # how far the last tap that worked moved the set speed
+    self.tap_measuring = False
 
   @property
   def v_cruise_equal(self) -> bool:
@@ -63,6 +77,9 @@ class IntelligentCruiseButtonManagement:
     self.v_target = round(self.v_target_ms_last * speed_conv)
     self.v_cruise_min = get_minimum_set_speed(self.is_metric)
     self.v_cruise_cluster = round(CS.cruiseState.speedCluster * speed_conv)
+
+    # never raise past the driver's own set speed, whatever the plan says
+    self.v_target = min(self.v_target, max(round(CS.vCruise * CV.KPH_TO_MS * speed_conv), self.v_cruise_cluster))
 
   def update_state_machine(self) -> custom.IntelligentCruiseButtonManagement.SendButtonState:
     self.pre_active_timer = max(0, self.pre_active_timer - 1)
@@ -122,7 +139,44 @@ class IntelligentCruiseButtonManagement:
     ready = CC.enabled and not CC.cruiseControl.override and not CC.cruiseControl.cancel and not CC.cruiseControl.resume
     button_pressed = any(self.cruise_button_timers[k] > 0 for k in self.cruise_button_timers)
 
-    self.is_ready = ready and not button_pressed
+    has_set_speed = CS.cruiseState.speedCluster > 0 and 0 < CS.vCruise < V_CRUISE_UNSET
+
+    self.is_ready = ready and not button_pressed and has_set_speed
+
+  def update_tap(self, wanted: custom.IntelligentCruiseButtonManagement.SendButtonState) -> custom.IntelligentCruiseButtonManagement.SendButtonState:
+    if not self.is_ready:
+      self.tap_button = SendButtonState.none
+      self.ignored_taps = 0
+      self.tap_measuring = False
+      return SendButtonState.none
+
+    # only our taps move the set speed while ready, a driver press ends that
+    if self.tap_measuring and self.v_cruise_cluster != self.tap_start_speed:
+      self.tap_step = abs(self.v_cruise_cluster - self.tap_start_speed)
+
+    if self.tap_button != SendButtonState.none:
+      self.tap_frame += 1
+      if self.tap_frame < TAP_FRAMES:
+        return self.tap_button
+      released = self.tap_frame - TAP_FRAMES
+      shown = self.v_cruise_cluster != self.tap_start_speed
+      if released < TAP_GAP_FRAMES or not (shown or released >= TAP_TIMEOUT_FRAMES):
+        return SendButtonState.none
+      self.ignored_taps = 0 if shown else self.ignored_taps + 1
+      self.tap_button = SendButtonState.none
+
+    if wanted == SendButtonState.none or self.ignored_taps >= MAX_IGNORED_TAPS:
+      return SendButtonState.none
+
+    # a tap that moves several mph must not land above the target. It has always gone down first, so the step is known
+    if wanted == SendButtonState.increase and self.v_cruise_cluster + self.tap_step > self.v_target:
+      return SendButtonState.none
+
+    self.tap_button = wanted
+    self.tap_frame = 0
+    self.tap_start_speed = self.v_cruise_cluster
+    self.tap_measuring = True
+    return self.tap_button
 
   def run(self, CS: car.CarState, CC: car.CarControl, LP_SP: custom.LongitudinalPlanSP, is_metric: bool) -> None:
     if self.CP_SP.pcmCruiseSpeed:
@@ -133,6 +187,6 @@ class IntelligentCruiseButtonManagement:
     self.update_calculations(CS, LP_SP)
     self.update_readiness(CS, CC)
 
-    self.cruise_button = self.update_state_machine()
+    self.cruise_button = self.update_tap(self.update_state_machine())
 
     self.is_ready_prev = self.is_ready
