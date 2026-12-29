@@ -15,6 +15,9 @@ from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 EventName = log.OnroadEvent.EventName
 EventNameSP = custom.OnroadEventSP.EventName
 GearShifter = structs.CarState.GearShifter
+ButtonType = structs.CarState.ButtonEvent.Type
+
+DRIVER_INPUT_FRAMES = 100  # 1 s, a pedal or button this recent explains cruise turning off
 
 
 class CarSpecificEventsSP:
@@ -23,6 +26,20 @@ class CarSpecificEventsSP:
     self.CP_SP = CP_SP
 
     self.low_speed_alert = False
+
+    self.cruise_enabled_prev = False
+    self.driver_input_timer = 0
+
+  def update_cruise_dropped(self, CS: structs.CarState) -> bool:
+    """Honda's ACC turned itself off. On the Civic Si it does this below ~25 mph, often while still braking for a lead."""
+    if CS.gasPressed or CS.brakePressed or any(b.type in (ButtonType.cancel, ButtonType.mainCruise) for b in CS.buttonEvents):
+      self.driver_input_timer = DRIVER_INPUT_FRAMES
+    else:
+      self.driver_input_timer = max(0, self.driver_input_timer - 1)
+
+    dropped = self.cruise_enabled_prev and not CS.cruiseState.enabled and self.driver_input_timer == 0
+    self.cruise_enabled_prev = CS.cruiseState.enabled
+    return dropped
 
   def update(self, CS: structs.CarState, events: Events):
     events_sp = EventsSP()
@@ -41,6 +58,10 @@ class CarSpecificEventsSP:
           self.low_speed_alert = True
       if self.low_speed_alert:
         events.add(EventName.belowSteerSpeed)
+
+    elif self.CP.brand == 'honda':
+      if self.CP.pcmCruise and not self.CP.openpilotLongitudinalControl and self.update_cruise_dropped(CS):
+        events_sp.add(EventNameSP.stockCruiseDropped)
 
     elif self.CP.brand == 'toyota':
       if self.CP.openpilotLongitudinalControl:

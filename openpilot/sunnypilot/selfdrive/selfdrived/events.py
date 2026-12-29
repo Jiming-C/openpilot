@@ -266,6 +266,15 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.MID, VisualAlert.none, AudibleAlert.prompt, 1.5),
   },
 
+  # The car's own ACC quit without the driver touching anything: nothing holds the speed or the gap anymore
+  EventNameSP.stockCruiseDropped: {
+    ET.PERMANENT: Alert(
+      "Cruise Is Off",
+      "Brake If Needed",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlert.prompt, 2.5),
+  },
+
   EventNameSP.greenLightChime: {
     ET.PERMANENT: Alert(
       "",

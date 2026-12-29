@@ -369,6 +369,7 @@ struct OnroadEventSP @0xda96579883444c35 {
     shiftBeep @27;
     shiftHold @28;
     modelBrakeNeeded @29;
+    stockCruiseDropped @30;
   }
 }
 
