@@ -33,11 +33,14 @@ class IntelligentCruiseButtonManagement:
     self.CP_SP = CP_SP
 
     self.v_target = 0
+    self.v_target_prev = 0
     self.v_cruise_cluster = 0
     self.v_cruise_min = 0
     self.cruise_button = SendButtonState.none
     self.state = State.inactive
     self.pre_active_timer = 0
+
+    self.settled_target: int | None = None  # target the car's steps can't hit exactly, already as close below it as they get
 
     self.is_ready = False
     self.is_ready_prev = False
@@ -56,6 +59,7 @@ class IntelligentCruiseButtonManagement:
 
     self.v_target_ms_last = apply_hysteresis(LP_SP.vTarget, self.v_target_ms_last, HYST_GAP * ms_conv)
 
+    self.v_target_prev = self.v_target
     self.v_target = round(self.v_target_ms_last * speed_conv)
     self.v_cruise_min = get_minimum_set_speed(self.is_metric)
     self.v_cruise_cluster = round(CS.cruiseState.speedCluster * speed_conv)
@@ -66,6 +70,7 @@ class IntelligentCruiseButtonManagement:
     # HOLDING, ACCELERATING, DECELERATING, PRE_ACTIVE
     if self.state != State.inactive:
       if not self.is_ready:
+        self.settled_target = None
         self.state = State.inactive
 
       else:
@@ -83,7 +88,9 @@ class IntelligentCruiseButtonManagement:
 
         # HOLDING
         elif self.state == State.holding:
-          if not self.v_cruise_equal:
+          # don't hunt around a target when the car moves its set speed in bigger steps
+          if not self.v_cruise_equal and (self.v_target != self.settled_target or self.v_cruise_cluster > self.v_target):
+            self.settled_target = None
             self.state = State.preActive
 
         # ACCELERATING
@@ -94,6 +101,9 @@ class IntelligentCruiseButtonManagement:
         # DECELERATING
         elif self.state == State.decreasing:
           if self.v_target >= self.v_cruise_cluster or self.v_cruise_cluster <= self.v_cruise_min:
+            # only when the car's own step crossed the target, not when the target itself moved up
+            if self.v_target == self.v_target_prev:
+              self.settled_target = self.v_target
             self.state = State.holding
 
     # INACTIVE

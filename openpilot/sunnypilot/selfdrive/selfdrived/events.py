@@ -257,6 +257,15 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 2.),
   },
 
+  # The model picks the set speed but Honda's ACC does the braking: it won't stop for a light, and it can be too gentle for a sharp turn
+  EventNameSP.modelBrakeNeeded: {
+    ET.WARNING: Alert(
+      "Brake Now",
+      "Cruise Can't Slow Down Enough",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlert.prompt, 1.5),
+  },
+
   EventNameSP.greenLightChime: {
     ET.PERMANENT: Alert(
       "",

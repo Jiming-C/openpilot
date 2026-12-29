@@ -368,6 +368,7 @@ struct OnroadEventSP @0xda96579883444c35 {
     greenLightChime @26;
     shiftBeep @27;
     shiftHold @28;
+    modelBrakeNeeded @29;
   }
 }
 

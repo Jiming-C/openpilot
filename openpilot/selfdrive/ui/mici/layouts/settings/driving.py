@@ -29,10 +29,24 @@ class DrivingLayoutMici(NavScroller):
                                        description="Enable to use sunnypilot driver assistance.\n" +
                                                    "Disable to use your car's stock driver assistance.")
 
+    # Honda's ACC keeps the gas, brakes and emergency braking. These only press the cruise buttons.
+    self._button_cruise = BigParamControl("adjust cruise speed", "IntelligentCruiseButtonManagement", toggle_callback=restart_needed_callback,
+                                          description="Lets sunnypilot press your cruise buttons (alpha).\n" +
+                                                      "Your car's own cruise and emergency braking stay on.\n" +
+                                                      "Does nothing until you also turn on model picks speed.")
+    self._model_speed = BigParamControl("model picks speed", "SmartCruiseControlVision",
+                                        description="The driving model lowers your set speed for curves and traffic, never above what you set.\n" +
+                                                    "It can't stop the car. You brake for lights and signs.")
+    self._button_cruise.set_visible(self._button_cruise_available)
+    self._model_speed.set_visible(lambda: self._button_cruise_available() and self._button_cruise._checked)
+    self._button_cruise.set_enabled(lambda: not ui_state.engaged)
+    self._model_speed.set_enabled(lambda: not ui_state.engaged)
 
     self._scroller.add_widgets([
       self._personality_toggle,
       self._initial_cruise_speed,
+      self._button_cruise,
+      self._model_speed,
       always_on_dm_toggle,
       ldw_toggle,
       enable_openpilot,
@@ -40,6 +54,8 @@ class DrivingLayoutMici(NavScroller):
 
     # Toggle lists
     self._refresh_toggles = (
+      ("IntelligentCruiseButtonManagement", self._button_cruise),
+      ("SmartCruiseControlVision", self._model_speed),
       ("IsLdwEnabled", ldw_toggle),
       ("AlwaysOnDM", always_on_dm_toggle),
       ("OpenpilotEnabledToggle", enable_openpilot),
@@ -53,6 +69,10 @@ class DrivingLayoutMici(NavScroller):
       gui_app.set_show_fps(True)
 
     ui_state.add_engaged_transition_callback(self._update_toggles)
+
+  @staticmethod
+  def _button_cruise_available() -> bool:
+    return ui_state.CP_SP is not None and ui_state.CP_SP.intelligentCruiseButtonManagementAvailable and not ui_state.has_longitudinal_control
 
   def _update_state(self):
     super()._update_state()
