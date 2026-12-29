@@ -143,6 +143,10 @@ class HudRenderer(Widget):
     # AugmentedRoadView can skip drawing the camera and the model underneath it
     return False
 
+  def side_panel_hidden(self) -> float:
+    # 0-1, how far the black side panel on the left has slid off the screen
+    return 0.0
+
   def _update_state(self) -> None:
     """Update HUD state based on car state and controls state."""
     sm = ui_state.sm

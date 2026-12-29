@@ -242,11 +242,11 @@ class AugmentedRoadView(CameraView):
     show_navigation = ui_state.navigation_enabled and ui_state.nav_destination_set and alert_to_render is None
 
     # Create inner content area with border padding. Without navigation, the black side panel is on the left
-    side_panel = 0 if show_navigation else SIDE_PANEL_WIDTH
+    side_panel = 0 if show_navigation else SIDE_PANEL_WIDTH * (1.0 - self._hud_renderer.side_panel_hidden())
     self._content_rect = rl.Rectangle(
       self.rect.x + side_panel,
       self.rect.y,
-      self.rect.width - (PANEL_WIDTH if show_navigation else SIDE_PANEL_WIDTH),
+      self.rect.width - (PANEL_WIDTH if show_navigation else side_panel),
       self.rect.height,
     )
 
@@ -320,6 +320,8 @@ class AugmentedRoadView(CameraView):
     # DMoji, longitudinal indicator, and steering wheel are centered in the black side panel on the left,
     # or in a column along the left edge of the camera when navigation takes the side panel
     left_rect = rl.Rectangle(self._rect.x, self._rect.y, SIDE_PANEL_WIDTH, self._rect.height)
+    if ui_state.started:
+      left_rect.x -= SIDE_PANEL_WIDTH * self._hud_renderer.side_panel_hidden()
     if show_navigation:
       left_rect = rl.Rectangle(self._content_rect.x, self._content_rect.y, LEFT_COLUMN_WIDTH, self._content_rect.height)
 

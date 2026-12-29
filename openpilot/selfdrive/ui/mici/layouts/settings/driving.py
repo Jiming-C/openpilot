@@ -7,6 +7,7 @@ from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callba
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.mici.layouts.settings.initial_cruise_speed import InitialCruiseSpeedButton
 
+MODEL_SPEED_PARAMS = ("IntelligentCruiseButtonManagement", "SmartCruiseControlVision")
 PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
 
 
@@ -29,24 +30,23 @@ class DrivingLayoutMici(NavScroller):
                                        description="Enable to use sunnypilot driver assistance.\n" +
                                                    "Disable to use your car's stock driver assistance.")
 
-    # Honda's ACC keeps the gas, brakes and emergency braking. These only press the cruise buttons.
-    self._button_cruise = BigParamControl("adjust cruise speed", "IntelligentCruiseButtonManagement", toggle_callback=restart_needed_callback,
-                                          description="Lets sunnypilot press your cruise buttons (alpha).\n" +
-                                                      "Your car's own cruise and emergency braking stay on.\n" +
-                                                      "Does nothing until you also turn on model picks speed.")
-    self._model_speed = BigParamControl("model picks speed", "SmartCruiseControlVision",
-                                        description="The driving model lowers your set speed for curves and traffic, never above what you set.\n" +
+    # Honda's ACC keeps the gas, brakes and emergency braking. This only presses the cruise buttons, and needs both settings:
+    # one switch, because either one alone is half a feature.
+    self._model_speed = BigParamControl("model picks speed", "IntelligentCruiseButtonManagement", toggle_callback=self._set_model_speed,
+                                        description="Experimental. With cruise on, the driving model presses your cruise buttons to slow for curves and traffic, " +
+                                                    "then goes back up to your set speed. Your Honda's own cruise and emergency braking stay on.\n" +
                                                     "It can't stop the car. You brake for lights and signs.")
-    self._button_cruise.set_visible(self._button_cruise_available)
-    self._model_speed.set_visible(lambda: self._button_cruise_available() and self._button_cruise._checked)
-    self._button_cruise.set_enabled(lambda: not ui_state.engaged)
+    self._model_speed.set_visible(self._button_cruise_available)
     self._model_speed.set_enabled(lambda: not ui_state.engaged)
+    green_light = BigParamControl("green light chime", "GreenLightAlert", description="Chime when you're first in line and the light turns green.")
+    lead_depart = BigParamControl("lead departure chime", "LeadDepartAlert", description="Chime when the stopped car ahead of you pulls away.")
 
     self._scroller.add_widgets([
       self._personality_toggle,
       self._initial_cruise_speed,
-      self._button_cruise,
       self._model_speed,
+      green_light,
+      lead_depart,
       always_on_dm_toggle,
       ldw_toggle,
       enable_openpilot,
@@ -54,8 +54,9 @@ class DrivingLayoutMici(NavScroller):
 
     # Toggle lists
     self._refresh_toggles = (
-      ("IntelligentCruiseButtonManagement", self._button_cruise),
-      ("SmartCruiseControlVision", self._model_speed),
+      ("IntelligentCruiseButtonManagement", self._model_speed),  # shows on whenever it can press buttons
+      ("GreenLightAlert", green_light),
+      ("LeadDepartAlert", lead_depart),
       ("IsLdwEnabled", ldw_toggle),
       ("AlwaysOnDM", always_on_dm_toggle),
       ("OpenpilotEnabledToggle", enable_openpilot),
@@ -69,6 +70,12 @@ class DrivingLayoutMici(NavScroller):
       gui_app.set_show_fps(True)
 
     ui_state.add_engaged_transition_callback(self._update_toggles)
+
+  @staticmethod
+  def _set_model_speed(checked: bool) -> None:
+    for key in MODEL_SPEED_PARAMS:
+      ui_state.params.put_bool(key, checked)
+    restart_needed_callback(checked)
 
   @staticmethod
   def _button_cruise_available() -> bool:

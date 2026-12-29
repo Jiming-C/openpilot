@@ -38,3 +38,6 @@ class HudRendererSP(HudRenderer):
 
   def blanks_road_view(self) -> bool:
     return self.manual_gauge.covers_road
+
+  def side_panel_hidden(self) -> float:
+    return self.manual_gauge.road_cover

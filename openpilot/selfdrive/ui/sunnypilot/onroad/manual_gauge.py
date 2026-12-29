@@ -6,9 +6,10 @@ See the LICENSE.md file in the root directory for more details.
 
 Manual-transmission gauge: a big gear numeral beside a rev bar that doubles as a shift light.
 
-Drawn only while openpilot is fully disengaged and no alert is up. The torque bar and the
-steering-wheel icon both fade out on DISENGAGED, so the bottom band is free; alerts render
-before the HUD does, so anything drawn here would otherwise land on top of them.
+Two layouts. Fully disengaged it takes the whole screen: the torque bar and the steering-wheel
+icon both fade out on DISENGAGED, so the bottom band is free. Any time openpilot or cruise is on
+(steering, cruise, or both) the camera stays up and the compact one sits on the right edge.
+Never with an alert up: alerts render before the HUD does, so this would land on top of them.
 
 SIZING: mici is NOT a big_ui device - gui_app.big_ui() is true only for tici and tizi - so the
 screen is 536x240 and the onroad content rect is 476x240 after the 60px side panel. Every
@@ -18,11 +19,14 @@ import math
 
 import raylib_nb as rl
 
+from openpilot.common.constants import CV
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.params import Params, UnknownKeyName
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.text_measure import measure_text_cached
+
+V_CRUISE_UNSET = 255            # km/h
 
 # Civic Si (FE1): the red arc on the cluster begins just past 6500.
 REDLINE_RPM = 6500.0
@@ -48,6 +52,10 @@ LUG_MIN_SPEED = 2.2             # m/s, ~5 mph
 # actually asking for power. Without this it fired for 3.1 s while coasting down from 66 mph
 # off the throttle, which is the opposite of advice.
 UPSHIFT_MIN_PEDAL = 0.15
+
+# With cruise on the driver's foot is off the pedal, so throttle says nothing. Cruise is asking for power unless it is
+# slowing the car down, and lugging in 6th at 35 mph behind traffic is exactly when a manual driver has to act.
+CRUISE_POWER_MIN_ACCEL = -0.3   # m/s^2
 
 # GEAR_MT is derived from engine speed against wheel speed, so with the car stopped there is
 # nothing to derive it from and it holds whatever it last saw. Don't believe it below this.
@@ -118,7 +126,7 @@ SCREEN_CORNER_R = 25
 HINT_SIZE = 96
 HINT_GAP = 28
 
-# Steering-only (MADS lateral, the cyan border). You are still on the clutch and the shifter,
+# Compact: openpilot steering, cruise on, or both. On a manual you are still on the clutch and the shifter,
 # and the shift beeps still sound, so the gauge stays; but now the camera is what you are
 # reading, so there is no scrim and the gauge moves to the right edge. That keeps it clear of
 # the stock HUD in this state: the DM icon top left, the wheel icon bottom left, and the torque
@@ -134,6 +142,11 @@ COMPACT_GEAR_Y = -6             # the font's own top padding puts the glyph ~20p
 COMPACT_HINT_SIZE = 44
 COMPACT_HINT_X = 40             # arrow center, in from the bar
 COMPACT_HINT_Y = 168            # low enough to clear the numeral, right of the torque bar
+# With cruise on: its set speed, as the car's dash has it, under the numeral. Amber with the driver's own set speed
+# beside it while the model holds it lower. The dash is where the driver checks this otherwise.
+COMPACT_SET_SIZE = 40
+COMPACT_SET_LABEL = 20
+COMPACT_SET_Y = 88
 COMPACT_WASH_W = 224            # dark gradient in from the right edge, so a white numeral
 COMPACT_WASH_ALPHA = 0.62       # still reads against a bright sky
 COMPACT_SHADOW_ALPHA = 0.55
@@ -531,6 +544,12 @@ class ManualGauge:
     return SCRIM_ALPHA >= 1.0 and self._fade_filter.x * self._full_weight > 0.99
 
   @property
+  def road_cover(self) -> float:
+    """0-1, how much of the full gauge is up. The icon strip beside it slides away by this much: with nothing engaged
+    all its icons are grey, so the gauge gets the space. An alert drops this to 0, which brings the strip back."""
+    return 1.0 if self.covers_road else self._fade_filter.x * self._full_weight
+
+  @property
   def _full_weight(self) -> float:
     """How much of the full layout to draw. The switch to steering-only fades THROUGH rather
     than across: the full gauge lifts off the road in the first half and the compact one only
@@ -587,8 +606,7 @@ class ManualGauge:
     # an alert owns the screen - it draws first and we would paint over it
     alert_showing = ui_state.sm['selfdriveState'].alertSize != 0
     full = ui_state.status == UIStatus.DISENGAGED
-    visible = ((full or ui_state.status == UIStatus.LAT_ONLY) and self._is_manual
-               and not alert_showing and gear != GEAR_REVERSE)
+    visible = self._is_manual and not alert_showing and gear != GEAR_REVERSE
     if alert_showing:
       # Leave at once rather than fading. The alert is already drawn underneath, so the 0.18s
       # fade laid the scrim and the numeral over its first ~0.3s, half covering the text.
@@ -614,15 +632,16 @@ class ManualGauge:
 
     # rpm under this gear's floor, with some throttle in it, moving, and not braking - slowing
     # to a stop in gear drops below the floor every time and is not lugging.
+    cruise_power = cs.cruiseState.enabled and cs.aEgo > CRUISE_POWER_MIN_ACCEL
     floor = LUG_FLOOR.get(gear)
     self._lugging = (floor is not None and
                      rpm < floor and
-                     cs_sp.pedalGas > LUG_PEDAL and
+                     (cs_sp.pedalGas > LUG_PEDAL or cruise_power) and
                      v_ego > LUG_MIN_SPEED and
                      not cs.brakePressed)
     # from the amber stage on and only under power; nothing to go up to out of 6th
     self._upshift = (1 <= gear < 6 and rpm >= AMBER_RPM
-                     and cs_sp.pedalGas > UPSHIFT_MIN_PEDAL)
+                     and (cs_sp.pedalGas > UPSHIFT_MIN_PEDAL or cruise_power))
 
     # the wheels own the dot's space whenever the dot has nothing to show
     self._grow_filter.update(0.0 if self._signal != SIGNAL_OFF else 1.0)
@@ -635,7 +654,7 @@ class ManualGauge:
     # shift - clutch down, the last gear still held - keep saying it, or it blinks off
     # mid-downshift. Once the hold lets go to N there is no shift in progress, and it drops.
     if not full:
-      self._opt_on = False        # not with openpilot steering - see OPT_GEAR_MPH
+      self._opt_on = False        # not in the compact layout - see OPT_GEAR_MPH
     elif raw != 0 or gear == GEAR_CLUTCH:
       self._opt_gear = _optimal_gear(v_ego)
       self._opt_on = 1 <= gear <= 6 and 0 < self._opt_gear < gear
@@ -843,7 +862,7 @@ class ManualGauge:
                      HINT_SIZE, rpm, alpha, fade)
 
   def _render_compact(self, rect: rl.Rectangle, fade: float) -> None:
-    """Steering-only: the camera stays up and the gauge moves to the right edge, a vertical
+    """Steering, cruise or both: the camera stays up and the gauge moves to the right edge, a vertical
     rev bar with the numeral beside it. Same colors, escalation and arrows as the full gauge,
     so it reads the same way at a glance; no traction, watch dot or optimal-gear box."""
     rpm = max(0.0, self._rpm_filter.x)
@@ -876,7 +895,29 @@ class ManualGauge:
     rl.draw_text_ex(self._font_bold, label, pos, COMPACT_GEAR_SIZE, 0,
                     _with_alpha(_gear_color(rpm, in_gear), alpha))
 
+    self._draw_set_speed(bx - COMPACT_GEAR_GAP, rect.y + COMPACT_SET_Y, fade)
+
     self._draw_hints(bx - COMPACT_HINT_X, rect.y + COMPACT_HINT_Y, COMPACT_HINT_SIZE, rpm, alpha, fade)
+
+  def _draw_set_speed(self, right: float, y: float, fade: float) -> None:
+    """Cruise's set speed, right-aligned under the numeral. Nothing while cruise is off."""
+    cs = ui_state.sm['carState']
+    if not cs.cruiseState.enabled or cs.cruiseState.speedCluster <= 0:
+      return
+    unit = CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH
+    shown = round(cs.cruiseState.speedCluster * unit)
+    driver = round(cs.vCruiseCluster * CV.KPH_TO_MS * unit) if 0 < cs.vCruiseCluster < V_CRUISE_UNSET else shown
+    lowered = shown < driver
+    label = f"of {driver}" if lowered else "SET"
+    num, cap = str(shown), measure_text_cached(self._font_semi, label, COMPACT_SET_LABEL)
+    tv = measure_text_cached(self._font_bold, num, COMPACT_SET_SIZE)
+    color = COL_AMBER if lowered else COL_WHITE
+    x = right - tv.x
+    cap_x = x - 7 - cap.x
+    cap_y = y + tv.y * 0.76 - cap.y * 0.76    # on the number's baseline
+    for dx, dy, col, a in ((2, 2, COL_BLACK, COMPACT_SHADOW_ALPHA), (0, 0, color, FG_ALPHA)):
+      rl.draw_text_ex(self._font_bold, num, rl.Vector2(x + dx, y + dy), COMPACT_SET_SIZE, 0, _with_alpha(col, a * fade))
+      rl.draw_text_ex(self._font_semi, label, rl.Vector2(cap_x + dx, cap_y + dy), COMPACT_SET_LABEL, 0, _with_alpha(col, a * 0.8 * fade))
 
   def _escalation(self, rpm: float, in_gear: bool) -> "tuple[float, rl.Color | None, float]":
     """(flash, edge color, edge alpha). Steady, then an amber swell, then a hard red blink -
