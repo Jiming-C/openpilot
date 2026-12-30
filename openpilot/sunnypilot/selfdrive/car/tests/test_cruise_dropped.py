@@ -55,6 +55,14 @@ class TestCruiseDropped(OpenpilotTestCase):
     self.assertEqual(EventNameSP.stockCruiseLowSpeed in ev.update(CS.as_reader(), Events()).names, expected)
 
 
+  def test_openpilot_longitudinal_stays_quiet(self):
+    # openpilot holds cancel the whole time then, and brakes through 34 mph for every stop
+    ev = CarSpecificEventsSP(structs.CarParams(brand="honda", pcmCruise=False, openpilotLongitudinalControl=True).as_reader(),
+                             custom.CarParamsSP().as_reader())
+    CS = car.CarState(cruiseState={"enabled": True, "available": True}, vEgo=30 * MPH, aEgo=-2.0).as_reader()
+    self.assertEqual([n for _ in range(300) for n in ev.update(CS, Events(), hands_on_level=2, cancel=True).names], [])
+
+
 class TestStockHandsOn(OpenpilotTestCase):
   def make(self, **kw):
     return CarSpecificEventsSP(structs.CarParams(brand="honda", pcmCruise=True, **kw).as_reader(), custom.CarParamsSP().as_reader())

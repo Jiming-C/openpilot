@@ -1,4 +1,5 @@
 import unittest
+from types import SimpleNamespace
 
 from opendbc.car import structs
 from openpilot.sunnypilot.selfdrive.car.interfaces import _cleanup_unsupported_params, _initialize_intelligent_cruise_button_management
@@ -49,6 +50,22 @@ class TestModelSpeedSettingKept(unittest.TestCase):
     params = FakeParams([ICBM, VISION])
     self.assertTrue(boot(params, op_long=False, available=False).pcmCruiseSpeed)
     self.assertEqual(params.on, set())
+
+  def test_ui_keeps_it_when_alpha_long_is_switched_on(self):
+    from openpilot.selfdrive.ui.sunnypilot.ui_state import UIStateSP
+
+    params = FakeParams([ICBM, VISION])
+    ui = SimpleNamespace(params=params, CP=None, CP_SP=SimpleNamespace(intelligentCruiseButtonManagementAvailable=True), has_icbm=True,
+                         has_longitudinal_control=True)
+    UIStateSP._enforce_constraints(ui)
+    self.assertFalse(ui.has_icbm)
+    self.assertEqual(params.on, {ICBM, VISION})
+
+    # and back off, as update_params does it
+    ui.has_longitudinal_control, ui.has_icbm = False, params.get_bool(ICBM)
+    UIStateSP._enforce_constraints(ui)
+    self.assertTrue(ui.has_icbm)
+    self.assertEqual(params.on, {ICBM, VISION})
 
 
 if __name__ == "__main__":
