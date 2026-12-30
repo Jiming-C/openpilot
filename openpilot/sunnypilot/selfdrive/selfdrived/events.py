@@ -304,8 +304,8 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
   # Honda's cruise is slowing for traffic and quits around 20 to 25 mph, brakes and all. LOW so "Cruise Is Off" takes over.
   EventNameSP.stockCruiseLowSpeed: {
     ET.PERMANENT: Alert(
-      "Cruise May Quit",
-      "Be Ready to Brake",
+      "Brake Soon",
+      "Cruise Quits Below 25",
       AlertStatus.userPrompt, AlertSize.mid,
       Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 2.),
   },
