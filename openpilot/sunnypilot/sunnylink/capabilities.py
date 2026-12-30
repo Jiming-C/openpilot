@@ -215,7 +215,8 @@ def generate_capabilities(params: Params | None = None) -> dict:
     try:
       CP_SP = messaging.log_from_bytes(CP_SP_bytes, custom.CarParamsSP)
       caps["icbm_available"] = bool(CP_SP.intelligentCruiseButtonManagementAvailable)
-      caps["has_icbm"] = bool(CP_SP.intelligentCruiseButtonManagementAvailable) and params.get_bool("IntelligentCruiseButtonManagement")
+      op_long = CP is not None and CP.openpilotLongitudinalControl
+      caps["has_icbm"] = bool(CP_SP.intelligentCruiseButtonManagementAvailable) and not op_long and params.get_bool("IntelligentCruiseButtonManagement")
       caps["tesla_has_vehicle_bus"] = bool(CP_SP.flags & TeslaFlagsSP.HAS_VEHICLE_BUS)
     except Exception:
       cloudlog.exception("capabilities: failed to deserialize CarParamsSPPersistent")

@@ -246,10 +246,11 @@ class UIStateSP:
       self.params.remove("LateralJerkTorqueController")
       self.params.remove("AlphaLongitudinalEnabled")
 
-    # ICBM: clear if not available or if full longitudinal control is active
+    # ICBM: clear if not available. Full longitudinal control only pauses it, so the setting is still there afterwards
     if self.CP_SP is not None:
-      if not self.CP_SP.intelligentCruiseButtonManagementAvailable or has_long:
+      if not self.CP_SP.intelligentCruiseButtonManagementAvailable:
         self.params.remove("IntelligentCruiseButtonManagement")
+      if not self.CP_SP.intelligentCruiseButtonManagementAvailable or has_long:
         self.has_icbm = False
     else:
       self.params.remove("IntelligentCruiseButtonManagement")
