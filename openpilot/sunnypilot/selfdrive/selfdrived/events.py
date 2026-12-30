@@ -272,7 +272,7 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       "Sharp Curve",
       "Slow Down, Help Steer",
       AlertStatus.userPrompt, AlertSize.mid,
-      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 2.5),
+      Priority.LOWER, VisualAlert.none, AudibleAlert.prompt, 2.5),
   },
 
   # The car's own ACC quit without the driver touching anything: nothing holds the speed or the gap anymore
@@ -290,7 +290,7 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       "Hold the Wheel",
       "Pull Lightly to Keep Cruise",
       AlertStatus.userPrompt, AlertSize.mid,
-      Priority.MID, VisualAlert.steerRequired, AudibleAlert.prompt, .2),
+      Priority.LOW, VisualAlert.steerRequired, AudibleAlert.prompt, .2),
   },
 
   EventNameSP.stockHandsOnFinal: {
@@ -298,7 +298,7 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       "Hold the Wheel",
       "Cruise Is Turning Off",
       AlertStatus.userPrompt, AlertSize.mid,
-      Priority.MID, VisualAlert.steerRequired, AudibleAlert.promptRepeat, .2),
+      Priority.LOW, VisualAlert.steerRequired, AudibleAlert.promptRepeat, .2),
   },
 
   # Honda's cruise is slowing for traffic and quits around 20 to 25 mph, brakes and all. LOW so "Cruise Is Off" takes over.
@@ -316,7 +316,7 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       "Cruise Is Still On",
       "Press Cancel or Brake",
       AlertStatus.userPrompt, AlertSize.mid,
-      Priority.MID, VisualAlert.none, AudibleAlert.promptRepeat, .2),
+      Priority.LOW, VisualAlert.none, AudibleAlert.promptRepeat, .2),
   },
 
   EventNameSP.stockCruiseRefusedHandsOn: {
