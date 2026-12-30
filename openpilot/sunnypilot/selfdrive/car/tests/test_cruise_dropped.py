@@ -38,6 +38,23 @@ class TestCruiseDropped(OpenpilotTestCase):
       self.assertNotIn(DROPPED, ev.update(CS.as_reader(), Events(), cancel=20 < i < 300).names)
 
 
+  def test_says_when_our_cancel_is_ignored(self):
+    ev = CarSpecificEventsSP(structs.CarParams(brand="honda", pcmCruise=True).as_reader(), custom.CarParamsSP().as_reader())
+    CS = car.CarState(cruiseState={"enabled": True, "available": True}).as_reader()
+    fired = [EventNameSP.stockCruiseStillOn in ev.update(CS, Events(), cancel=True).names for _ in range(300)]
+    self.assertEqual(fired.index(True), 100)
+    self.assertTrue(all(fired[100:]))
+    self.assertEqual(ev.update(CS, Events()).names, [])
+
+
+  @parameterized.expand([(33, -1.5, True, False, True), (33, -.5, True, False, False), (40, -1.5, True, False, False),
+                         (33, -1.5, False, False, False), (33, -1.5, True, True, False)])
+  def test_warns_before_the_low_speed_cutoff(self, mph, accel, cruise, brake, expected):
+    ev = CarSpecificEventsSP(structs.CarParams(brand="honda", pcmCruise=True).as_reader(), custom.CarParamsSP().as_reader())
+    CS = car.CarState(cruiseState={"enabled": cruise, "available": True}, vEgo=mph * MPH, aEgo=accel, brakePressed=brake)
+    self.assertEqual(EventNameSP.stockCruiseLowSpeed in ev.update(CS.as_reader(), Events()).names, expected)
+
+
 class TestStockHandsOn(OpenpilotTestCase):
   def make(self, **kw):
     return CarSpecificEventsSP(structs.CarParams(brand="honda", pcmCruise=True, **kw).as_reader(), custom.CarParamsSP().as_reader())

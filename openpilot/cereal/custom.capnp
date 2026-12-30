@@ -374,6 +374,8 @@ struct OnroadEventSP @0xda96579883444c35 {
     stockHandsOnFinal @32;
     stockCruiseRefusedHandsOn @33;
     stockCruiseRefusedSpeed @34;
+    stockCruiseStillOn @35;
+    stockCruiseLowSpeed @36;
   }
 }
 

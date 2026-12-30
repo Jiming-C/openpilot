@@ -21,6 +21,9 @@ ButtonType = structs.CarState.ButtonEvent.Type
 DRIVER_INPUT_FRAMES = 100  # 1 s, a pedal or button this recent explains cruise turning off
 SET_RESPONSE_FRAMES = 40  # 0.4 s, Honda's cruise is on within 0.17 s of letting go of SET or RES, or not at all
 HANDS_ON_FRAMES = 300  # 3 s, SET can still be refused for a moment after the camera stops asking for hands
+CANCEL_IGNORED_FRAMES = 100  # 1 s, Honda usually takes our cancel in 0.1 to 0.6 s. Once it took 41 s.
+LOW_SPEED_WARN_SPEED = 34 * CV.MPH_TO_MS  # with the braking below: 2 to 3 s of notice before Honda's low speed cutoff
+LOW_SPEED_WARN_ACCEL = -1.0  # m/s^2
 STOCK_MIN_SET_SPEED = 26 * CV.MPH_TO_MS
 
 
@@ -35,6 +38,7 @@ class CarSpecificEventsSP:
     self.driver_input_timer = 0
     self.set_timer = 0
     self.hands_on_timer = 0
+    self.cancel_timer = 0
 
   def update_cruise_dropped(self, CS: structs.CarState, cancel: bool = False) -> bool:
     """Honda's ACC turned itself off. On the Civic Si it does this below ~25 mph, often while still braking for a lead."""
@@ -87,6 +91,11 @@ class CarSpecificEventsSP:
       if self.CP.pcmCruise and not self.CP.openpilotLongitudinalControl:
         if self.update_cruise_dropped(CS, cancel):
           events_sp.add(EventNameSP.stockCruiseDropped)
+        if CS.cruiseState.enabled and CS.vEgo < LOW_SPEED_WARN_SPEED and CS.aEgo < LOW_SPEED_WARN_ACCEL and not CS.brakePressed:
+          events_sp.add(EventNameSP.stockCruiseLowSpeed)
+        self.cancel_timer = self.cancel_timer + 1 if cancel and CS.cruiseState.enabled else 0
+        if self.cancel_timer > CANCEL_IGNORED_FRAMES:
+          events_sp.add(EventNameSP.stockCruiseStillOn)
         if (refused := self.update_set_refused(CS, hands_on_level)) is not None:
           events_sp.add(refused)
         # with cruise off the camera only gives up its own steering, which we've already replaced

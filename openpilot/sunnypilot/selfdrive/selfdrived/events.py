@@ -292,6 +292,24 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.MID, VisualAlert.steerRequired, AudibleAlert.promptRepeat, .2),
   },
 
+  # Honda's cruise is slowing for traffic and quits around 20 to 25 mph, brakes and all. LOW so "Cruise Is Off" takes over.
+  EventNameSP.stockCruiseLowSpeed: {
+    ET.PERMANENT: Alert(
+      "Cruise May Quit",
+      "Be Ready to Brake",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 2.),
+  },
+
+  # openpilot let go and keeps pressing cancel, but Honda isn't listening: the car still holds the set speed
+  EventNameSP.stockCruiseStillOn: {
+    ET.PERMANENT: Alert(
+      "Cruise Is Still On",
+      "Press Cancel or Brake",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlert.promptRepeat, .2),
+  },
+
   EventNameSP.stockCruiseRefusedHandsOn: {
     ET.PERMANENT: Alert(
       "Cruise Didn't Set",
