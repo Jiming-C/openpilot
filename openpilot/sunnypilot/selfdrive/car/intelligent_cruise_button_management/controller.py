@@ -25,7 +25,10 @@ V_CRUISE_UNSET = 255  # km/h
 TAP_FRAMES = 15  # 0.15 s, a driver's tap is 0.1-0.2 s
 TAP_GAP_FRAMES = 10  # the button has to come back up between taps
 TAP_TIMEOUT_FRAMES = 60  # from the release, for the car to show the change
-MAX_IGNORED_TAPS = 5  # then stop until the driver presses a button or engages again
+MAX_IGNORED_TAPS = 5  # then take a break
+# Honda sometimes ignores our button messages for a few seconds and then takes them again (seen with cancel on two drives, cause
+# unknown), so giving up for good would leave a slowdown stuck halfway.
+RETRY_FRAMES = 500  # 5 s
 
 
 SEND_BUTTONS = {
@@ -60,6 +63,7 @@ class IntelligentCruiseButtonManagement:
     self.tap_frame = 0
     self.tap_start_speed = 0
     self.ignored_taps = 0
+    self.retry_timer = 0
     self.tap_step = 1  # how far the last tap that worked moved the set speed
     self.tap_measuring = False
 
@@ -165,7 +169,14 @@ class IntelligentCruiseButtonManagement:
       self.ignored_taps = 0 if shown else self.ignored_taps + 1
       self.tap_button = SendButtonState.none
 
-    if wanted == SendButtonState.none or self.ignored_taps >= MAX_IGNORED_TAPS:
+    if self.ignored_taps >= MAX_IGNORED_TAPS:
+      self.retry_timer += 1
+      if self.retry_timer < RETRY_FRAMES:
+        return SendButtonState.none
+      self.ignored_taps = 0
+    self.retry_timer = 0
+
+    if wanted == SendButtonState.none:
       return SendButtonState.none
 
     # a tap that moves several mph must not land above the target. It has always gone down first, so the step is known

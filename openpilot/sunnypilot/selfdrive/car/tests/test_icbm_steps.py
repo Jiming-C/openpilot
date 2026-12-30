@@ -145,11 +145,29 @@ class TestICBM(OpenpilotTestCase):
     self.assertLessEqual(top, cap)
     self.assertGreater(c.dash, cap - step)
 
-  def test_gives_up_when_the_car_ignores_it(self):
+  def test_takes_a_break_when_the_car_ignores_it(self):
+    c = Car(deaf=True)
+    c.engage(60)
+    c.run(6, target=45)
+    self.assertEqual(len(c.taps), 5)
+    c.tap(ButtonType.decelCruise, 59, target=45)  # a driver press starts over right away
+    c.run(6, target=45)
+    self.assertEqual(len(c.taps), 10)
+
+  def test_tries_again_after_the_break(self):
     c = Car(deaf=True)
     c.engage(60)
     c.run(30, target=45)
-    self.assertEqual(len(c.taps), 5)
-    c.tap(ButtonType.decelCruise, 59, target=45)  # a driver press starts over
-    c.run(30, target=45)
-    self.assertEqual(len(c.taps), 10)
+    self.assertGreater(len(c.taps), 5)
+    self.assertLessEqual(len(c.taps), 20)  # never a steady stream
+    c.deaf = False  # Honda listens again
+    c.run(60, target=45)
+    self.assertEqual(c.dash, 45)
+
+  def test_no_late_taps_once_nothing_is_wanted(self):
+    c = Car(deaf=True)
+    c.engage(60)
+    c.run(6, target=45)
+    n = len(c.taps)
+    c.run(30, target=60)
+    self.assertEqual(len(c.taps), n)
