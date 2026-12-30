@@ -12,6 +12,7 @@ from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
 from openpilot.sunnypilot.selfdrive.controls.lib.model_set_speed import ModelSetSpeed
+from openpilot.sunnypilot.selfdrive.controls.lib.sharp_curve_helper import SharpCurveHelper
 from openpilot.sunnypilot.selfdrive.controls.lib.shift_alert_helper import ShiftAlertHelper
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
@@ -46,6 +47,7 @@ class LongitudinalPlannerSP:
     self.e2e_alerts_helper = E2EAlertsHelper()
     self.openpilot_longitudinal = CP.openpilotLongitudinalControl
     self.shift_alert_helper = ShiftAlertHelper()
+    self.sharp_curve_helper = SharpCurveHelper(CP)
 
     # stock ACC with ICBM pressing the buttons: the driving model picks the speed, on top of the SCC vision curve rule
     self.stock_acc_buttons = not CP.openpilotLongitudinalControl and not CP_SP.pcmCruiseSpeed
@@ -122,6 +124,7 @@ class LongitudinalPlannerSP:
     self.events_sp.clear()
     self.e2e_alerts_helper.update(sm, self.events_sp)
     self.shift_alert_helper.update(sm, self.events_sp)
+    self.sharp_curve_helper.update(sm, self.events_sp)
 
   def publish_longitudinal_plan_sp(self, sm: messaging.SubMaster, pm: messaging.PubMaster) -> None:
     plan_sp_send = messaging.new_message('longitudinalPlanSP')

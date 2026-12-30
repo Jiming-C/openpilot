@@ -266,6 +266,15 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.MID, VisualAlert.none, AudibleAlert.prompt, 1.5),
   },
 
+  # Sharper than the steering can hold at this speed. Below "Turn Exceeds Steering Limit", which means it's already happening
+  EventNameSP.sharpCurveAhead: {
+    ET.PERMANENT: Alert(
+      "Sharp Curve",
+      "Slow Down, Help Steer",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 2.5),
+  },
+
   # The car's own ACC quit without the driver touching anything: nothing holds the speed or the gap anymore
   EventNameSP.stockCruiseDropped: {
     ET.PERMANENT: Alert(

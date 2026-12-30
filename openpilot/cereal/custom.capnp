@@ -376,6 +376,7 @@ struct OnroadEventSP @0xda96579883444c35 {
     stockCruiseRefusedSpeed @34;
     stockCruiseStillOn @35;
     stockCruiseLowSpeed @36;
+    sharpCurveAhead @37;
   }
 }
 
