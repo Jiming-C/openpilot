@@ -7,7 +7,9 @@ from openpilot.selfdrive.selfdrived.events import Events
 from openpilot.sunnypilot.selfdrive.car.car_specific import CarSpecificEventsSP
 
 ButtonType = car.CarState.ButtonEvent.Type
-DROPPED = custom.OnroadEventSP.EventName.stockCruiseDropped
+EventNameSP = custom.OnroadEventSP.EventName
+DROPPED = EventNameSP.stockCruiseDropped
+MPH = 0.44704
 
 
 class TestCruiseDropped(OpenpilotTestCase):
@@ -27,3 +29,43 @@ class TestCruiseDropped(OpenpilotTestCase):
                          ({"buttonEvents": [{"type": "mainCruise", "pressed": True}]},)])
   def test_quiet_when_the_driver_did_it(self, last):
     self.assertEqual(self.drop(**last), 0)
+
+  def test_quiet_when_we_canceled(self):
+    # gas over a second ago, Honda only now listens to our cancel
+    ev = CarSpecificEventsSP(structs.CarParams(brand="honda", pcmCruise=True).as_reader(), custom.CarParamsSP().as_reader())
+    for i in range(400):
+      CS = car.CarState(cruiseState={"enabled": i < 300, "available": True}, gasPressed=i < 30)
+      self.assertNotIn(DROPPED, ev.update(CS.as_reader(), Events(), cancel=20 < i < 300).names)
+
+
+class TestStockHandsOn(OpenpilotTestCase):
+  def make(self, **kw):
+    return CarSpecificEventsSP(structs.CarParams(brand="honda", pcmCruise=True, **kw).as_reader(), custom.CarParamsSP().as_reader())
+
+  @parameterized.expand([(0, True, None), (1, True, "stockHandsOn"), (2, True, "stockHandsOnFinal"), (1, False, None), (2, False, None)])
+  def test_warns_only_while_it_can_cancel_cruise(self, level, cruise, expected):
+    CS = car.CarState(cruiseState={"enabled": cruise, "available": True}, vEgo=60 * MPH)
+    self.assertEqual(self.make().update(CS.as_reader(), Events(), level).names, [getattr(EventNameSP, expected)] if expected else [])
+
+  def test_silent_when_openpilot_runs_the_speed(self):
+    CS = car.CarState(cruiseState={"enabled": True, "available": True}, vEgo=60 * MPH)
+    self.assertEqual(self.make(openpilotLongitudinalControl=True).update(CS.as_reader(), Events(), 2).names, [])
+
+  def press_set(self, mph, level=0, on_after=None, button="decelCruise", **kw):
+    ev, names = self.make(), []
+    for i in range(200):
+      events = [{"type": button, "pressed": i == 20}] if i in (20, 36) else []
+      on = on_after is not None and i >= 36 + on_after
+      CS = car.CarState(cruiseState={"enabled": on, "available": True}, vEgo=mph * MPH, buttonEvents=events, **kw)
+      names += ev.update(CS.as_reader(), Events(), level if i < 40 else 0).names
+    return names
+
+  def test_says_why_set_did_nothing(self):
+    for button in ("decelCruise", "accelCruise"):
+      self.assertEqual(self.press_set(50, level=2, button=button), [EventNameSP.stockCruiseRefusedHandsOn])
+      self.assertEqual(self.press_set(20, button=button), [EventNameSP.stockCruiseRefusedSpeed])
+
+  def test_quiet_when_set_worked_or_the_reason_is_unknown(self):
+    self.assertEqual([n for n in self.press_set(50, level=2, on_after=17) if n == EventNameSP.stockCruiseRefusedHandsOn], [])
+    self.assertEqual(self.press_set(50), [])
+    self.assertEqual(self.press_set(20, brakePressed=True), [])

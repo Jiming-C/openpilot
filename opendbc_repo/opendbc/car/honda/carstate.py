@@ -241,6 +241,10 @@ class CarState(CarStateBase, CarStateExt):
       self.stock_brake = cp_cam.vl["BRAKE_COMMAND"]
     if self.CP.flags & HondaFlags.BOSCH_RADARLESS:
       self.lkas_hud = cp_cam.vl["LKAS_HUD"]
+      # We replace this message, so the driver never sees the camera ask for hands. It matters: with no answer the camera
+      # cancels its own cruise (solid lanes drop out when it starts beeping, cruise is gone 6 s later).
+      if self.lkas_hud["STEERING_REQUIRED"]:
+        ret_sp.stockHandsOnLevel = 1 if self.lkas_hud["SOLID_LANES"] else 2
 
     if self.CP.flags & HondaFlags.HAS_BSM:
       # BSM messages are on B-CAN, requires a panda forwarding B-CAN messages to CAN 0

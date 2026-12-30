@@ -169,3 +169,4 @@ class CarStateSP:
   engineRpm: float = auto_field()
   gearMt: int = auto_field()
   pedalGas: float = auto_field()   # 0-1
+  stockHandsOnLevel: int = auto_field()   # 0 no, 1 asking, 2 beeping (stock cruise is about to cancel)

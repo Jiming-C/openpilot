@@ -7,6 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 
 from openpilot.cereal import log, custom
 from opendbc.car import structs
+from opendbc.car.common.conversions import Conversions as CV
 
 from opendbc.car.chrysler.values import RAM_DT
 from openpilot.selfdrive.selfdrived.events import Events
@@ -18,6 +19,9 @@ GearShifter = structs.CarState.GearShifter
 ButtonType = structs.CarState.ButtonEvent.Type
 
 DRIVER_INPUT_FRAMES = 100  # 1 s, a pedal or button this recent explains cruise turning off
+SET_RESPONSE_FRAMES = 40  # 0.4 s, Honda's cruise is on within 0.17 s of letting go of SET or RES, or not at all
+HANDS_ON_FRAMES = 300  # 3 s, SET can still be refused for a moment after the camera stops asking for hands
+STOCK_MIN_SET_SPEED = 26 * CV.MPH_TO_MS
 
 
 class CarSpecificEventsSP:
@@ -29,10 +33,13 @@ class CarSpecificEventsSP:
 
     self.cruise_enabled_prev = False
     self.driver_input_timer = 0
+    self.set_timer = 0
+    self.hands_on_timer = 0
 
-  def update_cruise_dropped(self, CS: structs.CarState) -> bool:
+  def update_cruise_dropped(self, CS: structs.CarState, cancel: bool = False) -> bool:
     """Honda's ACC turned itself off. On the Civic Si it does this below ~25 mph, often while still braking for a lead."""
-    if CS.gasPressed or CS.brakePressed or any(b.type in (ButtonType.cancel, ButtonType.mainCruise) for b in CS.buttonEvents):
+    # cancel: we turned it off ourselves. Honda can take almost 3 s to listen while the gas is held.
+    if cancel or CS.gasPressed or CS.brakePressed or any(b.type in (ButtonType.cancel, ButtonType.mainCruise) for b in CS.buttonEvents):
       self.driver_input_timer = DRIVER_INPUT_FRAMES
     else:
       self.driver_input_timer = max(0, self.driver_input_timer - 1)
@@ -41,7 +48,24 @@ class CarSpecificEventsSP:
     self.cruise_enabled_prev = CS.cruiseState.enabled
     return dropped
 
-  def update(self, CS: structs.CarState, events: Events):
+  def update_set_refused(self, CS: structs.CarState, hands_on_level: int) -> int | None:
+    """SET or RES did nothing. Honda says so on a part of the dash that's easy to miss, and never says why."""
+    self.hands_on_timer = HANDS_ON_FRAMES if hands_on_level > 0 else max(0, self.hands_on_timer - 1)
+
+    if CS.cruiseState.enabled or not CS.cruiseState.available or CS.brakePressed:
+      self.set_timer = 0
+    elif any(b.type in (ButtonType.accelCruise, ButtonType.decelCruise) and not b.pressed for b in CS.buttonEvents):
+      self.set_timer = SET_RESPONSE_FRAMES
+    elif self.set_timer > 0:
+      self.set_timer -= 1
+      if self.set_timer == 0:
+        if CS.vEgo < STOCK_MIN_SET_SPEED:
+          return EventNameSP.stockCruiseRefusedSpeed
+        if self.hands_on_timer > 0:
+          return EventNameSP.stockCruiseRefusedHandsOn
+    return None
+
+  def update(self, CS: structs.CarState, events: Events, hands_on_level: int = 0, cancel: bool = False):
     events_sp = EventsSP()
 
     if self.CP.brand == 'chrysler':
@@ -60,8 +84,14 @@ class CarSpecificEventsSP:
         events.add(EventName.belowSteerSpeed)
 
     elif self.CP.brand == 'honda':
-      if self.CP.pcmCruise and not self.CP.openpilotLongitudinalControl and self.update_cruise_dropped(CS):
-        events_sp.add(EventNameSP.stockCruiseDropped)
+      if self.CP.pcmCruise and not self.CP.openpilotLongitudinalControl:
+        if self.update_cruise_dropped(CS, cancel):
+          events_sp.add(EventNameSP.stockCruiseDropped)
+        if (refused := self.update_set_refused(CS, hands_on_level)) is not None:
+          events_sp.add(refused)
+        # with cruise off the camera only gives up its own steering, which we've already replaced
+        if CS.cruiseState.enabled and hands_on_level > 0:
+          events_sp.add(EventNameSP.stockHandsOn if hands_on_level == 1 else EventNameSP.stockHandsOnFinal)
 
     elif self.CP.brand == 'toyota':
       if self.CP.openpilotLongitudinalControl:

@@ -275,6 +275,39 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.MID, VisualAlert.none, AudibleAlert.prompt, 2.5),
   },
 
+  # Honda's camera cancels its cruise if it feels no hands on the wheel. steerRequired also lights the warning on the dash.
+  EventNameSP.stockHandsOn: {
+    ET.PERMANENT: Alert(
+      "Hold the Wheel",
+      "Pull Lightly to Keep Cruise",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.steerRequired, AudibleAlert.prompt, .2),
+  },
+
+  EventNameSP.stockHandsOnFinal: {
+    ET.PERMANENT: Alert(
+      "Hold the Wheel",
+      "Cruise Is Turning Off",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.steerRequired, AudibleAlert.promptRepeat, .2),
+  },
+
+  EventNameSP.stockCruiseRefusedHandsOn: {
+    ET.PERMANENT: Alert(
+      "Cruise Didn't Set",
+      "Hold the Wheel, Press Again",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 2.5),
+  },
+
+  EventNameSP.stockCruiseRefusedSpeed: {
+    ET.PERMANENT: Alert(
+      "Cruise Didn't Set",
+      "Needs About 25 mph",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, 2.5),
+  },
+
   EventNameSP.greenLightChime: {
     ET.PERMANENT: Alert(
       "",

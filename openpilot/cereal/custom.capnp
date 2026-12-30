@@ -370,6 +370,10 @@ struct OnroadEventSP @0xda96579883444c35 {
     shiftHold @28;
     modelBrakeNeeded @29;
     stockCruiseDropped @30;
+    stockHandsOn @31;
+    stockHandsOnFinal @32;
+    stockCruiseRefusedHandsOn @33;
+    stockCruiseRefusedSpeed @34;
   }
 }
 
@@ -470,6 +474,9 @@ struct CarStateSP @0xb86e6369214c01c8 {
   engineRpm @1 :Float32;
   gearMt @2 :UInt8;
   pedalGas @3 :Float32;   # 0-1, normalised from the raw 0-255 signal
+
+  # The stock camera wants hands on the wheel: 0 = no, 1 = asking, 2 = beeping, it cancels its cruise ~6 s into this
+  stockHandsOnLevel @4 :UInt8;
 
 }
 
