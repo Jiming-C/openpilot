@@ -8,10 +8,12 @@ import unittest
 
 from opendbc.testing import parameterized
 
-from opendbc.car import gen_empty_fingerprint
+from opendbc.can import CANPacker, CANParser
+from opendbc.car import Bus, gen_empty_fingerprint
 from opendbc.car.structs import CarParams
 from opendbc.car.car_helpers import interfaces
-from opendbc.car.honda.values import CAR
+from opendbc.car.honda.hondacan import create_lkas_hud
+from opendbc.car.honda.values import CAR, DBC
 from opendbc.sunnypilot.car.honda.eps_mod import EpsModCarController
 
 CarFw = CarParams.CarFw
@@ -49,3 +51,25 @@ class TestHondaEpsMod(unittest.TestCase):
       return
     for limited_torque, exp in zip([-1.0, -0.32, 0.5, 1.2], expected, strict=True):
       self.assertEqual(CC.get_apply_torque(limited_torque), exp)
+
+
+class TestCivicLaneLines(unittest.TestCase):
+  """What the dash shows: green while steering, gray for what the stock camera sees while off, blank while MADS is paused."""
+
+  def hud(self, lat_active, dashed_lanes, camera_lines):
+    CP = interfaces[CAR.HONDA_CIVIC_2022].get_params(CAR.HONDA_CIVIC_2022, gen_empty_fingerprint(), [], False, False, False)
+    dbc = DBC[CP.carFingerprint][Bus.pt]
+    msg = create_lkas_hud(CANPacker(dbc), 0, CP, None, lat_active, True, False, {"LKAS_PROBLEM": 0, "LANE_LINES": camera_lines}, dashed_lanes)[0]
+    parser = CANParser(dbc, [("LKAS_HUD", 10)], 0)
+    parser.update([(1, [msg])])
+    v = parser.vl["LKAS_HUD"]
+    return v["SOLID_LANES"], v["DASHED_LANES"], v["LANE_LINES"]
+
+  @parameterized("lat_active, paused, camera_lines, expected", [
+    (True, False, 0, (1, 1, 3)), (True, False, 3, (1, 1, 3)),  # steering: green
+    (False, True, 3, (0, 0, 3)),  # MADS on but paused: blank
+    (False, False, 0, (0, 0, 3)),  # off, no lanes: blank
+    (False, False, 1, (0, 1, 1)), (False, False, 2, (0, 1, 2)), (False, False, 3, (0, 1, 3)),  # off: gray, only the side it sees
+  ])
+  def test_lane_lines(self, lat_active, paused, camera_lines, expected):
+    self.assertEqual(self.hud(lat_active, paused, camera_lines), expected)

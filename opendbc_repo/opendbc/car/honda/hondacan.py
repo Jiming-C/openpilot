@@ -196,6 +196,12 @@ def create_lkas_hud(packer, bus, CP, hud_control, lat_active, steering_available
     if CP.flags & HondaFlags.BOSCH_RADARLESS:
       lkas_hud_values['LKAS_PROBLEM'] = lkas_hud['LKAS_PROBLEM']
 
+      # Gray lines for the lanes the camera sees while we're off, like stock. dashed_lanes means MADS is on but paused:
+      # that stays blank, or the lines would flip green to gray at every red light.
+      if not lat_active and not dashed_lanes and lkas_hud['LANE_LINES']:
+        lkas_hud_values['DASHED_LANES'] = 1
+        lkas_hud_values['LANE_LINES'] = lkas_hud['LANE_LINES']
+
   if not (CP.flags & HondaFlags.BOSCH_EXT_HUD):
     lkas_hud_values['RDM_OFF'] = 1
     lkas_hud_values['LANE_ASSIST_BEEP_OFF'] = 1
