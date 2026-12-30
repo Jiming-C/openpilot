@@ -12,6 +12,7 @@ from opendbc.sunnypilot.car.honda.icbm import IntelligentCruiseButtonManagementI
 from opendbc.sunnypilot.car.honda.eps_mod import EpsModCarController
 
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
+AudibleAlert = structs.CarControl.HUDControl.AudibleAlert
 LongCtrlState = structs.CarControl.Actuators.LongControlState
 
 
@@ -246,7 +247,8 @@ class CarController(CarControllerBase, MadsCarController, GasInterceptorCarContr
 
       steering_available = CS.out.cruiseState.available and CS.out.vEgo > max(self.params.STEER_GLOBAL_MIN_SPEED, self.CP.minSteerSpeed)
       can_sends.extend(hondacan.create_lkas_hud(self.packer, self.CAN.lkas, self.CP, hud_control, CC.latActive,
-                                                steering_available, alert_steer_required, CS.lkas_hud, self.dashed_lanes))
+                                                steering_available, alert_steer_required, CS.lkas_hud, self.dashed_lanes,
+                                                hud_control.audibleAlert != AudibleAlert.none))
 
       if self.CP.openpilotLongitudinalControl:
         # TODO: combining with create_acc_hud block above will change message order and will need replay logs regenerated

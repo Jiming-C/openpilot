@@ -9,7 +9,7 @@ BO_ 829 LKAS_HUD: 8 ADAS
  SG_ SOLID_LANES : 10|1@0+ (1,0) [0|1] "" BDY
  SG_ CLEAN_WINDSHIELD : 26|1@0+ (1,0) [0|1] "" BDY
  SG_ STEERING_REQUIRED : 8|1@0+ (1,0) [0|1] "" BDY
- SG_ BEEP : 17|2@0+ (1,0) [0|1] "" BDY
+ SG_ BEEP : 18|3@0+ (1,0) [0|7] "" BDY
  SG_ RDM_PROBLEM : 21|1@0+ (1,0) [0|1] "" BDY
  SG_ RDM_HUD : 9|1@0+ (1,0) [0|1] "" BDY
  SG_ RDM_HUD_2 : 23|1@0+ (1,0) [0|1] "" XXX

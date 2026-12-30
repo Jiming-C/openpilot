@@ -9,7 +9,7 @@ import unittest
 from opendbc.testing import parameterized
 
 from opendbc.can import CANPacker, CANParser
-from opendbc.car import Bus, gen_empty_fingerprint
+from opendbc.car import Bus, gen_empty_fingerprint, structs
 from opendbc.car.structs import CarParams
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.honda.hondacan import create_lkas_hud
@@ -17,6 +17,8 @@ from opendbc.car.honda.values import CAR, DBC
 from opendbc.sunnypilot.car.honda.eps_mod import EpsModCarController
 
 CarFw = CarParams.CarFw
+AudibleAlert = structs.CarControl.HUDControl.AudibleAlert
+VisualAlert = structs.CarControl.HUDControl.VisualAlert
 
 
 class TestHondaEpsMod(unittest.TestCase):
@@ -73,3 +75,22 @@ class TestCivicLaneLines(unittest.TestCase):
   ])
   def test_lane_lines(self, lat_active, paused, camera_lines, expected):
     self.assertEqual(self.hud(lat_active, paused, camera_lines), expected)
+
+
+class TestCivicBeep(unittest.TestCase):
+  """The raw bytes, so a wrong bit in the DBC can't hide. The stock camera beeps with 5 in byte 2."""
+
+  @parameterized("audible, steer_required, expected", [(AudibleAlert.none, False, (0, 0)), (AudibleAlert.none, True, (1, 0)),
+                                                       (AudibleAlert.prompt, True, (1, 5)), (AudibleAlert.prompt, False, (0, 5))])
+  def test_beep(self, audible, steer_required, expected):
+    CarInterface = interfaces[CAR.HONDA_CIVIC_2022]
+    CP = CarInterface.get_params(CAR.HONDA_CIVIC_2022, gen_empty_fingerprint(), [], False, False, False)
+    CP_SP = CarInterface.get_params_sp(CP, CAR.HONDA_CIVIC_2022, gen_empty_fingerprint(), [], False, False, False)
+    CI = CarInterface(CP, CP_SP)
+    CC = structs.CarControl()
+    CC.hudControl.audibleAlert = audible
+    CC.hudControl.visualAlert = VisualAlert.steerRequired if steer_required else VisualAlert.none
+    CI.update([])
+    _, sends = CI.apply(CC.as_reader(), structs.CarControlSP())
+    dat = next(m[1] for m in sends if m[0] == 0x33D)
+    self.assertEqual((dat[1] & 1, dat[2]), expected)

@@ -171,7 +171,7 @@ def create_acc_hud(packer, bus, CP, enabled, pcm_speed, pcm_accel, hud_control, 
   return packer.make_can_msg("ACC_HUD", bus, acc_hud_values)
 
 
-def create_lkas_hud(packer, bus, CP, hud_control, lat_active, steering_available, alert_steer_required, lkas_hud, dashed_lanes):
+def create_lkas_hud(packer, bus, CP, hud_control, lat_active, steering_available, alert_steer_required, lkas_hud, dashed_lanes, beep=False):
   commands = []
 
   lkas_hud_values = {
@@ -195,6 +195,9 @@ def create_lkas_hud(packer, bus, CP, hud_control, lat_active, steering_available
     # TODO: needed for Bosch CAN FD?
     if CP.flags & HondaFlags.BOSCH_RADARLESS:
       lkas_hud_values['LKAS_PROBLEM'] = lkas_hud['LKAS_PROBLEM']
+
+      # 5 is what the stock camera sends when it wants hands on the wheel
+      lkas_hud_values['BEEP'] = 5 if beep else 0
 
       # Gray lines for the lanes the camera sees while we're off, like stock. dashed_lanes means MADS is on but paused:
       # that stays blank, or the lines would flip green to gray at every red light.

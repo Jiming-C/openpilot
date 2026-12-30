@@ -24,6 +24,7 @@ from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
 from openpilot.sunnypilot.selfdrive.controls.controlsd_ext import ControlsExt
+from openpilot.sunnypilot.selfdrive.controls.lib.dash_beep import DashBeep
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -52,6 +53,7 @@ class Controls(ControlsExt):
                                   poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'] + self.pm_services_ext)
 
+    self.dash_beep = DashBeep()
     self.steer_limited_by_safety = False
     self.curvature = 0.0
     self.desired_curvature = 0.0
@@ -215,7 +217,10 @@ class Controls(ControlsExt):
     hudControl.lanesVisible = CC.enabled
     hudControl.leadVisible = self.sm['longitudinalPlan'].hasLead
     hudControl.leadDistanceBars = self.sm['selfdriveState'].personality.raw + 1
-    hudControl.visualAlert = self.sm['selfdriveState'].alertHudVisual
+    ss = self.sm['selfdriveState']
+    hudControl.visualAlert = ss.alertHudVisual
+    if self.dash_beep.update(ss.alertType, ss.alertSound.raw, ss.alertHudVisual.raw):
+      hudControl.audibleAlert = car.CarControl.HUDControl.AudibleAlert.prompt
 
     hudControl.rightLaneVisible = True
     hudControl.leftLaneVisible = True
