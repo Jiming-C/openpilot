@@ -102,15 +102,15 @@ GEAR_REVERSE = 14
 
 # Layout against the 476x240 content rect.
 MARGIN_X = 16
-BAR_H = 22
-BAR_BOTTOM = 16                 # bar's lower edge, up from the bottom of the rect
+BAR_H = 14
+BAR_BOTTOM = 20                 # bar's lower edge, up from the bottom of the rect
 
 # The two points where the light changes, as lines across the bar, so the shift point can be
 # seen coming instead of only arriving as a color change. Ahead of the fill each is drawn in the
 # color it switches to; once the fill reaches it, it becomes a dark cut, so it stays visible
 # instead of sinking into a fill of the same color - and shows which ones you are past. They
 # used to be notches above the bar, which cost a strip of the screen.
-TICK_W = 3
+TICK_W = 2
 TICK_ALPHA = 0.9
 
 GEAR_SIZE = 170
@@ -243,7 +243,9 @@ LIGHT_DIM = 0.18                # grey, when there is nothing to watch
 # No caption: red sitting there, amber, then green on the chime says it without one, and the word
 # was one more thing blinking whenever the watch bounced.
 
-LABEL_SIZE = 18                 # the TRACTION caption
+LABEL_SIZE = 18                 # the caption under the wheels
+LABEL_ALPHA = 0.55
+TRACTION_CAP = "Traction"
 LABEL_GAP = 12                  # clears a wheel turned to full lock, which reaches ~7px lower
 
 # Front wheelspin. The Si is FWD, so the undriven rear pair is a true ground-speed reference.
@@ -274,18 +276,18 @@ BIAS_MAX_PEDAL = 0.05
 # measured against, so they have nothing of their own to report and are not drawn at all.
 # Sized for the worst case: at full lock a wheel's corners swing out to about 36px either side
 # of its center, which still lands inside the 476 wide rect and above the label.
-WHEEL_W = 44
-WHEEL_H = 64
-WHEEL_GAP = 12
+WHEEL_W = 30
+WHEEL_H = 62
+WHEEL_GAP = 14
 WHEEL_Y = 40
-WHEEL_R = 10                    # corner radius
-WHEEL_SEGS = 3                  # segments per corner arc; 3 is already smooth at this size
+WHEEL_R = 11                    # corner radius
+WHEEL_SEGS = 5                  # segments per corner arc
 
 # The watch dot is only ever lit standing still, so while moving it has nothing to say and the
 # wheels take its space. One smoothed value drives the whole swap - size, gap, position and the
 # dot's own fade - so it cannot pop part way through, the same trick the screen fade uses.
-WHEEL_W_BIG = 58
-WHEEL_H_BIG = 94
+WHEEL_W_BIG = 38
+WHEEL_H_BIG = 88
 WHEEL_GAP_BIG = 16
 WHEEL_Y_BIG = 44
 GROW_RC = 0.22                  # seconds
@@ -309,10 +311,12 @@ OPT_GEAR_MPH = ((18.0, 1), (42.0, 2), (69.0, 3), (95.0, 4))   # below this speed
 OPT_TOP_GEAR = 5
 OPT_MIN_SPEED = 2.2             # m/s, ~5 mph: nothing to pull from below this
 OPT_RC = 0.10
-OPT_BOX_W = 57                  # 1.5x the first cut, which read as a footnote at a glance
-OPT_BOX_H = 66
-OPT_FONT = 48
-OPT_GAP = 4                     # numeral to box
+OPT_BOX_W = 54                  # smaller than this it read as a footnote at a glance
+OPT_BOX_H = 62
+OPT_LINE = 3                    # the box is an outline with a faint fill, so the big numeral stays the loudest thing
+OPT_FILL = 0.14
+OPT_FONT = 46
+OPT_GAP = 8                     # numeral to box
 OPT_CAP = 0.235                 # the digit's cap line, as a fraction of the font's line box
 
 # A change of gear kicks the numeral and settles, so a shift registers even in peripheral vision.
@@ -962,12 +966,14 @@ class ManualGauge:
     return a
 
   def _draw_optimal(self, x: float, y: float, w: float, h: float, font_size: float, alpha: float) -> None:
-    """The optimal gear: a black digit in a small yellow box, top edge on the numeral's cap line."""
-    rl.draw_rectangle_rounded(rl.Rectangle(x, y, w, h), 0.28, 8, _with_alpha(COL_AMBER, alpha))
+    """The optimal gear: a yellow digit in a small yellow box, top edge on the numeral's cap line."""
+    rl.draw_rectangle_rounded(rl.Rectangle(x, y, w, h), 0.36, 10, _with_alpha(COL_AMBER, alpha * OPT_FILL))
+    i = OPT_LINE / 2.0
+    rl.draw_rectangle_rounded_lines_ex(rl.Rectangle(x + i, y + i, w - 2 * i, h - 2 * i), 0.36, 10, OPT_LINE, _with_alpha(COL_AMBER, alpha))
     label = str(self._opt_shown)
     tv = measure_text_cached(self._font_bold, label, font_size)
     rl.draw_text_ex(self._font_bold, label, rl.Vector2(x + (w - tv.x) / 2, y + (h - tv.y) / 2), font_size, 0,
-                    _with_alpha(COL_BLACK, alpha))
+                    _with_alpha(COL_AMBER, alpha))
 
   def _sweep_phase(self) -> float | None:
     """Seconds into the one-shot startup intro - Clawd, then the sweep - or None once it has run."""
@@ -1108,7 +1114,7 @@ class ManualGauge:
       else:
         _fill_poly(_wheel_poly(x, y, WHEEL_W * scale, WHEEL_H * scale), color, a)
         if name == "wheel_r" and u >= 1.0:              # the caption comes with the second wheel
-          cap = "TRACTION"
+          cap = TRACTION_CAP
           cv = measure_text_cached(self._font_semi, cap, LABEL_SIZE)
           rl.draw_text_ex(self._font_semi, cap, rl.Vector2(right - cv.x, rect.y + WHEEL_Y + WHEEL_H + LABEL_GAP),
                           LABEL_SIZE, 0, _with_alpha(COL_WHITE, 0.35 * cool * fade))
@@ -1166,11 +1172,11 @@ class ManualGauge:
     for i in range(2):
       _fill_poly(_wheel_poly(x0 + i * (WHEEL_W + WHEEL_GAP) + WHEEL_W / 2.0, wcy,
                              WHEEL_W, WHEEL_H), color, alpha)
-    cap = "TRACTION"
+    cap = TRACTION_CAP
     cv = measure_text_cached(self._font_semi, cap, LABEL_SIZE)
     rl.draw_text_ex(self._font_semi, cap,
                     rl.Vector2(right - cv.x, rect.y + WHEEL_Y + WHEEL_H + LABEL_GAP),
-                    LABEL_SIZE, 0, _with_alpha(COL_WHITE, FG_ALPHA * 0.7 * fade))
+                    LABEL_SIZE, 0, _with_alpha(COL_WHITE, LABEL_ALPHA * fade))
     rl.draw_circle(int(right - LIGHT_R), int(rect.y + LIGHT_Y), LIGHT_R,
                    _with_alpha(color, alpha))
 
@@ -1220,11 +1226,11 @@ class ManualGauge:
       a = FG_ALPHA * fade + (a - FG_ALPHA * fade) * settle
       _fill_poly(_wheel_poly(cx, cy, w, h), color, a)
 
-    label = "TRACTION"
+    label = TRACTION_CAP
     tl = measure_text_cached(self._font_semi, label, LABEL_SIZE)
     rl.draw_text_ex(self._font_semi, label,
                     rl.Vector2(right - tl.x, rect.y + wy + h + LABEL_GAP),
-                    LABEL_SIZE, 0, _with_alpha(COL_WHITE, FG_ALPHA * 0.7 * fade))
+                    LABEL_SIZE, 0, _with_alpha(COL_WHITE, LABEL_ALPHA * fade))
 
   def _draw_signal(self, rect: rl.Rectangle, fade: float, settle: float = 1.0) -> None:
     """One dot under the wheels, shrinking away as they grow into its space. Grey when there is
