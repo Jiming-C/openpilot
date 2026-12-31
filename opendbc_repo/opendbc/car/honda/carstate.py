@@ -19,6 +19,7 @@ BUTTONS_DICT = {CruiseButtons.RES_ACCEL: ButtonType.accelCruise, CruiseButtons.D
 SETTINGS_BUTTONS_DICT = {CruiseSettings.DISTANCE: ButtonType.gapAdjustCruise, CruiseSettings.LKAS: ButtonType.lkas}
 
 STEER_CUT_OUT_FRAMES = 30  # 0.3 s
+CANCEL_HOLD_FRAMES = 50  # 0.5 s
 
 
 class CarState(CarStateBase, CarStateExt):
@@ -49,6 +50,7 @@ class CarState(CarStateBase, CarStateExt):
     self.brake_switch_active = False
     self.low_speed_alert = False
     self.steer_cut_out_frames = 0
+    self.cancel_frames = 0
 
     self.dynamic_v_cruise_units = bool(self.CP.flags & (HondaFlags.BOSCH_RADARLESS | HondaFlags.BOSCH_ALT_RADAR | HondaFlags.BOSCH_CANFD))
     self.cruise_setting = 0
@@ -128,6 +130,10 @@ class CarState(CarStateBase, CarStateExt):
     # Not a fault, but the driver should know. The flag lasts 20 to 110 ms, held longer so nobody reading this can miss it.
     self.steer_cut_out_frames = STEER_CUT_OUT_FRAMES if steer_status == "NO_TORQUE_ALERT_2" else max(0, self.steer_cut_out_frames - 1)
     ret_sp.steerCutOut = self.steer_cut_out_frames > 0
+
+    # the wheel's own button: the cancels we send go to the camera's bus, which is not read here
+    self.cancel_frames = self.cancel_frames + 1 if self.cruise_buttons == CruiseButtons.CANCEL else 0
+    ret_sp.cancelHeld = self.cancel_frames >= CANCEL_HOLD_FRAMES
 
     if (self.CP.carFingerprint == CAR.ACURA_MDX_4G) and (steer_status == "TJA_LOW_SPEED_LOCKOUT"):
       ret.steerFaultPermanent = False

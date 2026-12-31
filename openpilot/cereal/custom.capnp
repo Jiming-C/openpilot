@@ -484,6 +484,9 @@ struct CarStateSP @0xb86e6369214c01c8 {
 
   # A bump made the steering rack drop our torque. It takes 1 to 2 s to give it all back.
   steerCutOut @5 :Bool;
+
+  # The cruise CANCEL button on the wheel has been down for half a second. A normal press is under 0.3 s.
+  cancelHeld @6 :Bool;
 }
 
 struct LiveMapDataSP @0xf416ec09499d9d19 {

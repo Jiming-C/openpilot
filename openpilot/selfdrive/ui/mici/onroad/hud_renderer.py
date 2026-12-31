@@ -147,6 +147,19 @@ class HudRenderer(Widget):
     # 0-1, how far the black side panel on the left has slid off the screen
     return 0.0
 
+  def handle_tap(self, pos) -> bool:
+    # whether a tap was on something drawn here, rather than on the screen as a whole
+    return False
+
+  def render_takeover(self, rect: rl.Rectangle) -> bool:
+    # whether something here needs the whole screen, onroad or not
+    return False
+
+  @property
+  def restarting(self) -> bool:
+    # openpilot was asked to restart from here, so a moment offroad is expected
+    return False
+
   def _update_state(self) -> None:
     """Update HUD state based on car state and controls state."""
     sm = ui_state.sm

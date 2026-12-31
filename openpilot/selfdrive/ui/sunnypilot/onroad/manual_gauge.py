@@ -550,6 +550,10 @@ class ManualGauge:
     return 1.0 if self.covers_road else self._fade_filter.x * self._full_weight
 
   @property
+  def in_intro(self) -> bool:
+    return self._sweep_phase() is not None
+
+  @property
   def _full_weight(self) -> float:
     """How much of the full layout to draw. The switch to steering-only fades THROUGH rather
     than across: the full gauge lifts off the road in the first half and the compact one only

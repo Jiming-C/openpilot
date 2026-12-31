@@ -114,7 +114,9 @@ class MiciMainLayout(Scroller):
         self._onroad_time_delay = rl.get_time()
       else:
         self._onroad_time_delay = None
-        self._scroll_to(self._home_layout)
+        # a speed mode switch goes offroad for a moment, and its own screen stays up through it
+        if not self._car_onroad_layout.restarting:
+          self._scroll_to(self._home_layout)
 
     # FIXME: these two pops can interrupt user interacting in the settings
     if self._onroad_time_delay is not None and rl.get_time() - self._onroad_time_delay >= ONROAD_DELAY:

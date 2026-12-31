@@ -220,10 +220,18 @@ class AugmentedRoadView(CameraView):
 
   def _handle_mouse_release(self, mouse_pos: MousePos):
     # Don't trigger click callback if bookmark was triggered
-    if not self._bookmark_icon.interacting():
+    if not self._bookmark_icon.interacting() and not self._hud_renderer.handle_tap(mouse_pos):
       super()._handle_mouse_release(mouse_pos)
 
+  @property
+  def restarting(self) -> bool:
+    return self._hud_renderer.restarting
+
   def _render(self, rect: rl.Rectangle):
+    # switching who runs the speed restarts openpilot, which goes offroad and back: one screen covers all of it
+    if self._hud_renderer.render_takeover(self.rect):
+      return
+
     # Offroad shows the side panel in its disengaged state with text in the camera area
     if not ui_state.started:
       rl.draw_rectangle_rec(self.rect, rl.BLACK)
