@@ -5,6 +5,9 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 
+from collections import deque
+from statistics import median
+
 from openpilot.cereal import log, custom
 from opendbc.car import structs
 from opendbc.car.common.conversions import Conversions as CV
@@ -26,6 +29,16 @@ LOW_SPEED_WARN_SPEED = 34 * CV.MPH_TO_MS  # with the braking below: 2 to 3 s of 
 LOW_SPEED_WARN_ACCEL = -1.0  # m/s^2
 STOCK_MIN_SET_SPEED = 26 * CV.MPH_TO_MS
 
+# The steering rack drops our torque on some bumps. It only matters in a curve with nobody holding the wheel: 5 times in 11 h of
+# logs, and the wheel went 3 to 13 deg straighter each time. Going straight the wheel barely moves,
+# and a driver holding on feels it.
+SLIP_MIN_SPEED = 25 * CV.MPH_TO_MS
+SLIP_MIN_ANGLE = 4.0  # deg
+SLIP_MAX_DRIVER_TORQUE = 500
+SLIP_HISTORY_FRAMES = 30  # 0.3 s, up to the bump
+SLIP_BUMP_FRAMES = 5  # the bump itself shakes the wheel and the torque sensor
+SLIP_REARM_FRAMES = 300  # 3 s
+
 
 class CarSpecificEventsSP:
   def __init__(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP):
@@ -39,6 +52,10 @@ class CarSpecificEventsSP:
     self.set_timer = 0
     self.hands_on_timer = 0
     self.cancel_timer = 0
+
+    self.steer_cut_out_prev = False
+    self.steer_history: deque[tuple[float, float]] = deque(maxlen=SLIP_HISTORY_FRAMES)
+    self.slip_timer = 0
 
   def update_cruise_dropped(self, CS: structs.CarState, cancel: bool = False) -> bool:
     """Honda's ACC turned itself off. On the Civic Si it does this below ~25 mph, often while still braking for a lead."""
@@ -69,7 +86,25 @@ class CarSpecificEventsSP:
           return EventNameSP.stockCruiseRefusedHandsOn
     return None
 
-  def update(self, CS: structs.CarState, events: Events, hands_on_level: int = 0, cancel: bool = False):
+  def update_steering_slipped(self, CS: structs.CarState, cut_out: bool, lat_active: bool) -> bool:
+    """A bump made the rack let go in a curve. "Turn Exceeds Steering Limit" only notices about a second later."""
+    self.slip_timer = max(0, self.slip_timer - 1)
+    before_bump = list(self.steer_history)[:-SLIP_BUMP_FRAMES]
+    self.steer_history.append((CS.steeringAngleDeg, abs(CS.steeringTorque)))
+
+    started = cut_out and not self.steer_cut_out_prev
+    self.steer_cut_out_prev = cut_out
+    if not started or not lat_active or CS.vEgo < SLIP_MIN_SPEED or self.slip_timer > 0 or not before_bump:
+      return False
+
+    angles, torques = zip(*before_bump, strict=True)
+    slipped = abs(median(angles)) >= SLIP_MIN_ANGLE and median(torques) < SLIP_MAX_DRIVER_TORQUE
+    if slipped:
+      self.slip_timer = SLIP_REARM_FRAMES
+    return slipped
+
+  def update(self, CS: structs.CarState, events: Events, hands_on_level: int = 0, cancel: bool = False,
+             steer_cut_out: bool = False, lat_active: bool = False):
     events_sp = EventsSP()
 
     if self.CP.brand == 'chrysler':
@@ -88,6 +123,8 @@ class CarSpecificEventsSP:
         events.add(EventName.belowSteerSpeed)
 
     elif self.CP.brand == 'honda':
+      if self.update_steering_slipped(CS, steer_cut_out, lat_active):
+        events_sp.add(EventNameSP.steeringSlipped)
       if self.CP.pcmCruise and not self.CP.openpilotLongitudinalControl:
         if self.update_cruise_dropped(CS, cancel):
           events_sp.add(EventNameSP.stockCruiseDropped)

@@ -377,6 +377,7 @@ struct OnroadEventSP @0xda96579883444c35 {
     stockCruiseStillOn @35;
     stockCruiseLowSpeed @36;
     sharpCurveAhead @37;
+    steeringSlipped @38;
   }
 }
 
@@ -481,6 +482,8 @@ struct CarStateSP @0xb86e6369214c01c8 {
   # The stock camera wants hands on the wheel: 0 = no, 1 = asking, 2 = beeping, it cancels its cruise ~6 s into this
   stockHandsOnLevel @4 :UInt8;
 
+  # A bump made the steering rack drop our torque. It takes 1 to 2 s to give it all back.
+  steerCutOut @5 :Bool;
 }
 
 struct LiveMapDataSP @0xf416ec09499d9d19 {

@@ -170,3 +170,4 @@ class CarStateSP:
   gearMt: int = auto_field()
   pedalGas: float = auto_field()   # 0-1
   stockHandsOnLevel: int = auto_field()   # 0 no, 1 asking, 2 beeping (stock cruise is about to cancel)
+  steerCutOut: bool = auto_field()   # a bump made the steering rack drop our torque

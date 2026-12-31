@@ -18,6 +18,8 @@ BUTTONS_DICT = {CruiseButtons.RES_ACCEL: ButtonType.accelCruise, CruiseButtons.D
                 CruiseButtons.MAIN: ButtonType.mainCruise, CruiseButtons.CANCEL: ButtonType.cancel}
 SETTINGS_BUTTONS_DICT = {CruiseSettings.DISTANCE: ButtonType.gapAdjustCruise, CruiseSettings.LKAS: ButtonType.lkas}
 
+STEER_CUT_OUT_FRAMES = 30  # 0.3 s
+
 
 class CarState(CarStateBase, CarStateExt):
   def __init__(self, CP, CP_SP):
@@ -46,6 +48,7 @@ class CarState(CarStateBase, CarStateExt):
     self.brake_switch_prev = False
     self.brake_switch_active = False
     self.low_speed_alert = False
+    self.steer_cut_out_frames = 0
 
     self.dynamic_v_cruise_units = bool(self.CP.flags & (HondaFlags.BOSCH_RADARLESS | HondaFlags.BOSCH_ALT_RADAR | HondaFlags.BOSCH_CANFD))
     self.cruise_setting = 0
@@ -121,6 +124,10 @@ class CarState(CarStateBase, CarStateExt):
       # NO_TORQUE_ALERT_2 can be caused by bump or steering nudge from driver
       # FIXME: the stock camera stops steering on NO_TORQUE_ALERT_1
       ret.steerFaultTemporary = steer_status not in ("NORMAL", "LOW_SPEED_LOCKOUT", "NO_TORQUE_ALERT_2")
+
+    # Not a fault, but the driver should know. The flag lasts 20 to 110 ms, held longer so nobody reading this can miss it.
+    self.steer_cut_out_frames = STEER_CUT_OUT_FRAMES if steer_status == "NO_TORQUE_ALERT_2" else max(0, self.steer_cut_out_frames - 1)
+    ret_sp.steerCutOut = self.steer_cut_out_frames > 0
 
     if (self.CP.carFingerprint == CAR.ACURA_MDX_4G) and (steer_status == "TJA_LOW_SPEED_LOCKOUT"):
       ret.steerFaultPermanent = False

@@ -283,8 +283,10 @@ class SelfdriveD:
       car_events = self.car_events.update(CS, self.CS_prev, self.sm['carControl']).to_msg()
       self.events.add_from_msg(car_events)
 
-      hands_on_level = self.sm['carStateSP'].stockHandsOnLevel if self.sm.alive['carStateSP'] else 0
-      car_events_sp = self.car_events_sp.update(CS, self.events, hands_on_level, self.sm['carControl'].cruiseControl.cancel).to_msg()
+      CS_SP = self.sm['carStateSP']
+      sp_alive = self.sm.alive['carStateSP']
+      car_events_sp = self.car_events_sp.update(CS, self.events, CS_SP.stockHandsOnLevel if sp_alive else 0, self.sm['carControl'].cruiseControl.cancel,
+                                                sp_alive and CS_SP.steerCutOut, self.sm['carControl'].latActive).to_msg()
       self.events_sp.add_from_msg(car_events_sp)
 
       if self.CP.notCar:

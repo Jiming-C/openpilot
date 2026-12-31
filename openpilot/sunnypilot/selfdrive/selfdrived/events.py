@@ -275,6 +275,15 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.LOWER, VisualAlert.none, AudibleAlert.prompt, 2.5),
   },
 
+  # Honda's steering lets go for 1 to 2 s after some bumps. MID like the other alerts for lost steering: the car is leaving its lane now.
+  EventNameSP.steeringSlipped: {
+    ET.PERMANENT: Alert(
+      "Take Control",
+      "Steering Slipped on a Bump",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.steerRequired, AudibleAlert.warningSoft, 2.),
+  },
+
   # The car's own ACC quit without the driver touching anything: nothing holds the speed or the gap anymore
   EventNameSP.stockCruiseDropped: {
     ET.PERMANENT: Alert(
