@@ -9,6 +9,7 @@ from openpilot.cereal import log
 from opendbc.car.structs import car
 from openpilot.common.realtime import DT_CTRL
 
+AlertStatus = log.SelfdriveState.AlertStatus
 AudibleAlert = log.SelfdriveState.AudibleAlert
 VisualAlert = car.CarControl.HUDControl.VisualAlert
 
@@ -26,10 +27,13 @@ class DashBeep:
     self.alert_type = ""
     self.frames = 0
 
-  def update(self, alert_type: str, sound: int, visual: int) -> bool:
+  def update(self, alert_type: str, sound: int, status: int, visual: int) -> bool:
     self.frames = self.frames + 1 if alert_type == self.alert_type else 0
     self.alert_type = alert_type
 
+    # "Car ahead is moving" and "steering is back" share the sound of real warnings
+    if status == AlertStatus.normal:
+      return False
     # Lane departure mostly goes off while the driver is steering. The comma's sound is enough.
     if visual == VisualAlert.ldw:
       return False

@@ -219,7 +219,7 @@ class Controls(ControlsExt):
     hudControl.leadDistanceBars = self.sm['selfdriveState'].personality.raw + 1
     ss = self.sm['selfdriveState']
     hudControl.visualAlert = ss.alertHudVisual
-    if self.dash_beep.update(ss.alertType, ss.alertSound.raw, ss.alertHudVisual.raw):
+    if self.dash_beep.update(ss.alertType, ss.alertSound.raw, ss.alertStatus.raw, ss.alertHudVisual.raw):
       hudControl.audibleAlert = car.CarControl.HUDControl.AudibleAlert.prompt
 
     hudControl.rightLaneVisible = True
