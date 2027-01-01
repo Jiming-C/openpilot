@@ -14,6 +14,7 @@ BO_ 456 ACC_CONTROL: 8 XXX
  SG_ AEB_STATUS : 33|1@1+ (1,0) [0|7] "" XXX
  SG_ AEB_BRAKING : 47|1@0+ (1,0) [0|1] "" XXX
  SG_ AEB_PREPARE : 43|1@0+ (1,0) [0|1] "" XXX
+ SG_ ACC_FAULTED : 53|1@0+ (1,0) [0|1] "" XXX
  SG_ FCW_1 : 24|1@1+ (1,0) [0|3] "" XXX
  SG_ FCW_2 : 54|1@0+ (1,0) [0|3] "" XXX
  SG_ CHECKSUM : 59|4@0+ (1,0) [0|15] "" XXX

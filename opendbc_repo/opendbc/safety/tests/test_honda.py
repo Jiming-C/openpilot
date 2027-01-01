@@ -553,8 +553,8 @@ class TestHondaBoschRadarlessLongSafety(common.LongitudinalAccelSafetyTest, Hond
   """
   SAFETY_PARAM = HondaSafetyFlags.RADARLESS | HondaSafetyFlags.BOSCH_LONG
 
-  TX_MSGS = [[0xE4, 0], [0x33D, 0], [0x1C8, 0], [0x30C, 0]]
-  FWD_BLACKLISTED_ADDRS = {2: [0xE4, 0x33D, 0x1C8, 0x30C]}
+  TX_MSGS = [[0xE4, 0], [0x33D, 0], [0x1C8, 0], [0x30C, 0], [0x296, 2]]
+  FWD_BLACKLISTED_ADDRS = {2: [0xE4, 0x33D, 0x1C8, 0x30C]}  # 0x1C8 only while openpilot sends it, see test_camera_acc_control_fwd
   RELAY_MALFUNCTION_ADDRS = {0: (0xE4, 0x1C8, 0x30C, 0x33D)}
 
   def _accel_msg(self, accel):
@@ -572,9 +572,104 @@ class TestHondaBoschRadarlessLongSafety(common.LongitudinalAccelSafetyTest, Hond
         self.assertFalse(self._tx(msg), msg=aeb_signals)
       self.assertTrue(self._tx(self._accel_msg(0)))
 
-  # Longitudinal doesn't need to send buttons
+  def _camera_acc_msg(self, acc_on, accel=0.0, **signals):
+    return self.packer.make_can_msg_safety("ACC_CONTROL", 2, {"CONTROL_ON": acc_on, "ACCEL_COMMAND": accel, **signals})
+
+  def _fwd_camera_acc(self, at_us, acc_on=0, accel=0.0, **signals):
+    self.safety.set_timer(at_us)
+    self._rx(self._speed_msg(0))  # other messages keep the safety clock going
+    bus = self.safety.safety_fwd_hook(2, 0x1C8)  # before the rx hook, like the firmware (fdcan.h)
+    self.assertTrue(self._rx(self._camera_acc_msg(acc_on, accel, **signals)))
+    return bus
+
+  def test_fwd_hook(self):
+    self.safety.set_timer(5000000)
+    self.assertTrue(self._tx(self._accel_msg(0)))  # openpilot is sending, its messages replace all of the camera's
+    super().test_fwd_hook()
+
+  def test_camera_acc_control_fwd(self):
+    # off: through from 60 ms after openpilot's last one, collision braking included
+    self.safety.set_timer(1000000)
+    self.assertTrue(self._tx(self._accel_msg(0)))
+    for elapsed, bus in ((0, -1), (20000, -1), (59999, -1), (60000, 0), (5000000, 0)):
+      self.assertEqual(bus, self._fwd_camera_acc(1000000 + elapsed), elapsed)
+    self.assertEqual(0, self._fwd_camera_acc(7000000, accel=-8.0, AEB_STATUS=1, AEB_BRAKING=1))
+
+  def test_camera_acc_control_follows_sending_not_controls_allowed(self):
+    for controls_allowed in (True, False):
+      self.safety.set_timer(5000000)
+      self.safety.set_controls_allowed(controls_allowed)
+      self.assertTrue(self._tx(self._accel_msg(0)))
+      self.assertEqual(-1, self._fwd_camera_acc(5020000))
+      self.assertEqual(0, self._fwd_camera_acc(5060000))  # openpilot went quiet: no gap the car would fault on
+
+  def _press(self, button, at_us):
+    self.safety.set_timer(at_us)
+    self.assertTrue(self._rx(self._button_msg(button)))
+
+  def test_camera_cruise_never_drives_the_car(self):
+    for button in (Btn.SET, Btn.RESUME):
+      for at_us in (4000000, 4020000):
+        self._fwd_camera_acc(at_us)
+      self._press(button, 5000000)
+      for at_us, acc_on, accel in ((5010000, 0, 0.0), (5150000, 1, 1.0), (5170000, 1, 1.0), (6000000, 1, 0.0), (9000000, 1, -1.0), (9020000, 0, 0.0)):
+        self.assertEqual(-1, self._fwd_camera_acc(at_us, acc_on=acc_on, accel=accel), at_us)
+      self.assertEqual(0, self._fwd_camera_acc(9040000))  # cruise off again
+
+  def test_camera_cruise_already_on_at_the_start(self):
+    for at_us in (5000000, 5020000, 9000000):
+      self.assertEqual(-1, self._fwd_camera_acc(at_us, acc_on=1, accel=-1.0))
+
+  def test_press_that_starts_nothing(self):
+    self._fwd_camera_acc(4000000)
+    self._press(Btn.SET, 5000000)
+    self.assertEqual(-1, self._fwd_camera_acc(5490000))
+    self.assertEqual(-1, self._fwd_camera_acc(5510000))  # goes by the message before
+    self.assertEqual(0, self._fwd_camera_acc(5530000))
+    # the timer wraps around after 71.6 minutes: not a new press
+    self.assertEqual(0, self._fwd_camera_acc(4000000000))
+    self.assertEqual(0, self._fwd_camera_acc(5100000))
+    self.assertEqual(0, self._fwd_camera_acc(5120000))
+
+  def test_camera_braking_without_a_press_is_not_cruise(self):
+    self._press(Btn.SET, 1000000)
+    self._press(Btn.NONE, 1100000)
+    for at_us in (5000000, 5020000):
+      self._fwd_camera_acc(at_us)
+    for at_us, accel in ((5040000, -8.0), (5060000, -8.0), (5080000, 0.0), (5100000, 0.0)):
+      self.assertEqual(0, self._fwd_camera_acc(at_us, acc_on=1, accel=accel))
+
+  def test_camera_fault_stays_hidden(self):
+    self._fwd_camera_acc(4000000)
+    self.assertEqual(0, self._fwd_camera_acc(5000000))
+    self.assertEqual(0, self._fwd_camera_acc(5020000, ACC_FAULTED=1))  # goes by the message before
+    for at_us, accel in ((5040000, 0.0), (5060000, -8.0), (5080000, 0.0)):
+      self.assertEqual(-1, self._fwd_camera_acc(at_us, accel=accel, ACC_FAULTED=1))
+    self.assertEqual(-1, self._fwd_camera_acc(5100000))
+    self.assertEqual(0, self._fwd_camera_acc(5120000))
+
+  def test_camera_speed_up_without_a_press(self):
+    self._fwd_camera_acc(4000000)
+    for acc_on in (0, 1):
+      self.assertEqual(0, self._fwd_camera_acc(5000000))
+      self.assertEqual(0, self._fwd_camera_acc(5020000, acc_on=acc_on, accel=0.01))  # one message, the next ones are blocked
+      for at_us in (5040000, 5060000):
+        self.assertEqual(-1, self._fwd_camera_acc(at_us, acc_on=acc_on, accel=0.01))
+      self.assertEqual(-1, self._fwd_camera_acc(5080000, acc_on=acc_on))
+      self.assertEqual(0, self._fwd_camera_acc(5100000))
+
+  def test_camera_acc_control_fwd_is_only_that_message(self):
+    self.safety.set_timer(5000000)
+    for addr in (0xE4, 0x33D, 0x30C):
+      self.assertEqual(-1, self.safety.safety_fwd_hook(2, addr))
+    self.assertEqual(2, self.safety.safety_fwd_hook(0, 0x1C8))
+
   def test_spam_cancel_safety_check(self):
-    pass
+    # only ever to turn the camera's own cruise off
+    for controls_allowed in (True, False):
+      self.safety.set_controls_allowed(controls_allowed)
+      for button in (Btn.NONE, Btn.MAIN, Btn.CANCEL, Btn.SET, Btn.RESUME):
+        self.assertEqual(button == Btn.CANCEL, self._tx(self._button_msg(button, bus=2)), (controls_allowed, button))
 class TestHondaBoschCANFDSafetyBase(TestHondaBoschSafetyBase):
   """Base class for CANFD Honda Bosch"""
   DBC = "honda_common_canfd_generated"

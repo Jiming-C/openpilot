@@ -112,12 +112,25 @@ class CarController(CarControllerBase, MadsCarController, GasInterceptorCarContr
     self.apply_brake_last = 0
     self.last_pump_ts = 0.
     self.stopping_counter = 0
+    self.camera_cancel_frames = 0
 
     self.accel = 0.0
     self.speed = 0.0
     self.gas = 0.0
     self.brake = 0.0
     self.last_torque = 0.0
+
+  def cancel_camera_cruise(self, CS, enabled):
+    """The camera's own cruise follows the same buttons as openpilot and can stay on after it, for example after a gas press.
+    Once openpilot is off turn it off too, or the camera's collision braking stays held back with it."""
+    buttons_free = not CS.cruise_buttons and not CS.cruise_setting
+    self.camera_cancel_frames = self.camera_cancel_frames + 1 if CS.camera_cruise and buttons_free and not enabled else 0
+    # Wait 0.2 s, openpilot may be about to engage on the same press. Then 0.25 s presses with as long a pause: the camera
+    # sometimes ignores one
+    frames = self.camera_cancel_frames - 20
+    if frames > 0 and (frames - 1) % 50 < 25:
+      return [hondacan.spam_buttons_command(self.packer, self.CAN, CruiseButtons.CANCEL, self.CP)]
+    return []
 
   def update(self, CC, CC_SP, CS, now_nanos):
     MadsCarController.update_mads(self, self.CP, CC, CC_SP)
@@ -212,6 +225,9 @@ class CarController(CarControllerBase, MadsCarController, GasInterceptorCarContr
         can_sends.append(hondacan.spam_buttons_command(self.packer, self.CAN, CruiseButtons.RES_ACCEL, self.CP))
 
     else:
+      if self.CP.flags & HondaFlags.BOSCH_RADARLESS:
+        can_sends.extend(self.cancel_camera_cruise(CS, CC.enabled))
+
       # Send gas and brake commands.
       if self.frame % 2 == 0:
         ts = self.frame * DT_CTRL
@@ -222,8 +238,10 @@ class CarController(CarControllerBase, MadsCarController, GasInterceptorCarContr
 
           stopping = actuators.longControlState == LongCtrlState.stopping
           self.stopping_counter = self.stopping_counter + 1 if stopping else 0
-          can_sends.extend(hondacan.create_acc_commands(self.packer, self.CAN, CC.enabled, CC.longActive, self.accel, self.gas,
-                                                        self.stopping_counter, self.CP))
+          # radarless: off, the panda passes the camera's own message instead, unless that is its own cruise or a fault
+          if not (self.CP.flags & HondaFlags.BOSCH_RADARLESS) or CC.enabled or CS.camera_acc_blocked:
+            can_sends.extend(hondacan.create_acc_commands(self.packer, self.CAN, CC.enabled, CC.longActive, self.accel, self.gas,
+                                                          self.stopping_counter, self.CP))
         else:
           apply_brake = np.clip(self.brake_last - wind_brake, 0.0, 1.0)
           apply_brake = int(np.clip(apply_brake * self.params.NIDEC_BRAKE_MAX, 0, self.params.NIDEC_BRAKE_MAX - 1))

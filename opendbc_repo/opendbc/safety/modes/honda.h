@@ -131,6 +131,10 @@ static void honda_rx_hook(const CANPacket_t *msg) {
       exit_controls();
     }
     safety.cruise_button_prev = button;
+    if ((button == HONDA_BTN_SET) || (button == HONDA_BTN_RESUME)) {
+      safety.honda_set_resume_ts = safety_ts;
+      safety.honda_camera_cruise_may_start = true;
+    }
   }
 
   // user brake signal on 0x17C reports applied brake from computer brake on accord
@@ -167,6 +171,20 @@ static void honda_rx_hook(const CANPacket_t *msg) {
     if (msg->addr == 0x17CU) {
       safety.gas_pressed = msg->data[0] != 0U;
     }
+  }
+
+  if (safety_setup.honda_bosch_radarless && msg_matches(msg, 0x1C8U, 2U)) {
+    // Cruise only ever turns on within 0.2 s of SET or RESUME. The control bit coming on without a press isn't cruise: don't
+    // treat collision braking as such.
+    const uint32_t HONDA_CRUISE_ON_TIME = 500000U;  // us
+    const bool control_on = GET_BIT(msg, 10U);
+    if (safety_get_ts_elapsed(safety_ts, safety.honda_set_resume_ts) >= HONDA_CRUISE_ON_TIME) {
+      safety.honda_camera_cruise_may_start = false;  // latched, so the timer wrapping around can't set it again
+    }
+    safety.honda_camera_cruise = control_on && (safety.honda_camera_cruise || safety.honda_camera_cruise_may_start || !safety.honda_camera_acc_seen);
+    safety.honda_camera_speeds_up = to_signed(GET_BYTES_BE(msg, 0, 2) >> 4, 12) > 0;
+    safety.honda_camera_faulted = GET_BIT(msg, 53U);
+    safety.honda_camera_acc_seen = true;
   }
 
   if (msg_matches(msg, 0x1FAU, 2U)) {
@@ -269,6 +287,8 @@ static bool honda_tx_hook(const CANPacket_t *msg) {
     bool violation = accel_violation || aeb_status || aeb_prepare || aeb_braking;
     if (violation) {
       tx = false;
+    } else {
+      safety.honda_acc_control_last_ts = safety_ts;
     }
   }
 
@@ -294,6 +314,13 @@ static bool honda_tx_hook(const CANPacket_t *msg) {
   // This avoids unintended engagements while still allowing resume spam
   if (msg_matches(msg, 0x296U, bus_buttons) && !safety.controls_allowed) {
     if (((msg->data[0] >> 5) & 0x7U) != 2U) {
+      tx = false;
+    }
+  }
+
+  // Radarless with openpilot longitudinal: only to turn the camera's own cruise off, never on
+  if (msg_matches(msg, 0x296U, 2U) && safety_setup.honda_bosch_radarless && safety_setup.honda_bosch_long) {
+    if (((msg->data[0] >> 5) & 0x7U) != (uint8_t)HONDA_BTN_CANCEL) {
       tx = false;
     }
   }
@@ -427,7 +454,8 @@ static safety_config honda_bosch_init(uint16_t param) {
   static const CanMsg HONDA_RADARLESS_LONG_TX_MSGS[] = {
     {0xE4, 0, 5, .check_relay = true},
     {0x33D, 0, 8, .check_relay = true},
-    {0x1C8, 0, 8, .check_relay = true},
+    {0x1C8, 0, 8, .check_relay = true, .disable_static_blocking = true},
+    {0x296, 2, 4, .check_relay = false},
     {0x30C, 0, 8, .check_relay = true},
   };
 
@@ -449,6 +477,20 @@ static safety_config honda_bosch_init(uint16_t param) {
   static const RxCheck honda_bosch_pt0_alt_brake_rx_checks[] = {
     HONDA_COMMON_RX_CHECKS(0)
     HONDA_ALT_BRAKE_ADDR_CHECK(0)
+  };
+
+  // Radarless with openpilot longitudinal also reads the camera's ACC_CONTROL, to know whether the camera's ACC is on
+#define HONDA_CAMERA_ACC_CONTROL_CHECK \
+  {.msg = {{0x1C8, 2, 8, 50U, .max_counter = 3U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+  static const RxCheck honda_radarless_long_rx_checks[] = {
+    HONDA_COMMON_RX_CHECKS(0)
+    HONDA_CAMERA_ACC_CONTROL_CHECK
+  };
+
+  static const RxCheck honda_radarless_long_alt_brake_rx_checks[] = {
+    HONDA_COMMON_RX_CHECKS(0)
+    HONDA_ALT_BRAKE_ADDR_CHECK(0)
+    HONDA_CAMERA_ACC_CONTROL_CHECK
   };
 
   // Bosch has powertrain on bus 1, verified 0x1A6 does not exist
@@ -474,7 +516,13 @@ static safety_config honda_bosch_init(uint16_t param) {
 #endif
 
   safety_config ret;
-  if (safety_setup.honda_bosch_radarless || safety_setup.honda_bosch_canfd) {
+  if (safety_setup.honda_bosch_radarless && safety_setup.honda_bosch_long) {
+    if (safety_setup.honda_alt_brake_msg) {
+      SET_RX_CHECKS(honda_radarless_long_alt_brake_rx_checks, ret);
+    } else {
+      SET_RX_CHECKS(honda_radarless_long_rx_checks, ret);
+    }
+  } else if (safety_setup.honda_bosch_radarless || safety_setup.honda_bosch_canfd) {
     if (safety_setup.honda_alt_brake_msg) {
       SET_RX_CHECKS(honda_bosch_pt0_alt_brake_rx_checks, ret);
     } else {
@@ -528,10 +576,30 @@ static const safety_hooks honda_nidec_hooks = {
   .compute_checksum = honda_compute_checksum,
 };
 
+// Radarless with openpilot longitudinal: let the camera's ACC_CONTROL (0x1C8) through, and with it its collision braking, while
+// openpilot isn't sending its own. Never the camera's own cruise: after a gas press it goes on asking for speed. Nor a fault: the car
+// then refuses cruise, openpilot's too, and the camera's braking can't be relied on anyway.
+static bool honda_bosch_fwd_hook(int bus_num, int addr) {
+  const uint32_t HONDA_ACC_CONTROL_TIMEOUT = 60000U;  // us, 3 frames at 50 Hz. The car faults after about 260 ms without one
+  bool block_msg = false;
+
+  if (safety_setup.honda_bosch_radarless && safety_setup.honda_bosch_long && (bus_num == 2) && (addr == 0x1C8)) {
+    const bool openpilot_sending = safety_get_ts_elapsed(safety_ts, safety.honda_acc_control_last_ts) < HONDA_ACC_CONTROL_TIMEOUT;
+    // not on controls_allowed: openpilot can be off while it is still set, and then nobody would send this message
+    // This runs before the rx hook sees the same message, so it goes by the one before. Block from the button press on, or the
+    // first message of the camera's cruise gets through.
+    const bool camera_cruise = safety.honda_camera_cruise || safety.honda_camera_cruise_may_start || !safety.honda_camera_acc_seen;
+    block_msg = openpilot_sending || camera_cruise || safety.honda_camera_speeds_up || safety.honda_camera_faulted;
+  }
+
+  return block_msg;
+}
+
 static const safety_hooks honda_bosch_hooks = {
   .init = honda_bosch_init,
   .rx = honda_rx_hook,
   .tx = honda_tx_hook,
+  .fwd = honda_bosch_fwd_hook,
   .get_counter = honda_get_counter,
   .get_checksum = honda_get_checksum,
   .compute_checksum = honda_compute_checksum,

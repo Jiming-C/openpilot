@@ -22,6 +22,9 @@ STEER_CUT_OUT_FRAMES = 30  # 0.3 s
 CANCEL_HOLD_FRAMES = 50  # 0.5 s
 
 
+CRUISE_ON_FRAMES = 50  # the camera's cruise turns on within 0.2 s of SET or RESUME
+
+
 class CarState(CarStateBase, CarStateExt):
   def __init__(self, CP, CP_SP):
     CarStateBase.__init__(self, CP, CP_SP)
@@ -54,6 +57,10 @@ class CarState(CarStateBase, CarStateExt):
 
     self.dynamic_v_cruise_units = bool(self.CP.flags & (HondaFlags.BOSCH_RADARLESS | HondaFlags.BOSCH_ALT_RADAR | HondaFlags.BOSCH_CANFD))
     self.cruise_setting = 0
+    self.set_resume_frames = CRUISE_ON_FRAMES
+    self.camera_acc_seen = False
+    self.camera_cruise = False  # radarless: the camera's own cruise is on
+    self.camera_acc_blocked = False  # radarless with openpilot longitudinal: the panda holds back the camera's ACC_CONTROL
     self.v_cruise_pcm_prev = 0
 
     # When available we use cp.vl["CAR_SPEED"]["ROUGH_CAR_SPEED_2"] to populate vEgoCluster
@@ -61,6 +68,13 @@ class CarState(CarStateBase, CarStateExt):
     self.dash_speed_seen = False
     self.is_metric = False
     self.v_cruise_factor = 1.
+
+  def update_camera_cruise(self, control_on: bool, accel: float, faulted: bool) -> None:
+    """Same rule as the panda's. The control bit coming on without a button press isn't cruise, so let it through: it may be collision braking."""
+    pressed = self.set_resume_frames < CRUISE_ON_FRAMES
+    self.camera_cruise = control_on and (self.camera_cruise or pressed or not self.camera_acc_seen)
+    self.camera_acc_seen = True
+    self.camera_acc_blocked = self.camera_cruise or pressed or accel > 0 or faulted
 
   def update(self, can_parsers) -> tuple[structs.CarState, structs.CarStateSP]:
     cp = can_parsers[Bus.pt]
@@ -254,6 +268,11 @@ class CarState(CarStateBase, CarStateExt):
       self.stock_brake = cp_cam.vl["BRAKE_COMMAND"]
     if self.CP.flags & HondaFlags.BOSCH_RADARLESS:
       self.lkas_hud = cp_cam.vl["LKAS_HUD"]
+      if self.CP.openpilotLongitudinalControl:
+        self.set_resume_frames = 0 if self.cruise_buttons in (CruiseButtons.DECEL_SET, CruiseButtons.RES_ACCEL) else self.set_resume_frames + 1
+        camera_acc = cp_cam.vl["ACC_CONTROL"]  # first, this is what subscribes to it
+        if len(cp_cam.vl_all["ACC_CONTROL"]["CONTROL_ON"]):
+          self.update_camera_cruise(bool(camera_acc["CONTROL_ON"]), camera_acc["ACCEL_COMMAND"], bool(camera_acc["ACC_FAULTED"]))
       # We replace this message, so the driver never sees the camera ask for hands. It matters: with no answer the camera
       # cancels its own cruise (solid lanes drop out when it starts beeping, cruise is gone 6 s later).
       if self.lkas_hud["STEERING_REQUIRED"]:

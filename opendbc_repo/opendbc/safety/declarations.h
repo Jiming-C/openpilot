@@ -332,6 +332,13 @@ typedef struct {
   uint32_t honda_brake;
   bool honda_brake_switch_prev;
   bool honda_fwd_brake;
+  bool honda_camera_acc_seen;          // radarless: got an ACC_CONTROL (0x1C8) from the camera
+  bool honda_camera_cruise;            // radarless: the camera's own cruise is on, not just its control bit
+  bool honda_camera_speeds_up;         // radarless: the camera asks for more speed
+  bool honda_camera_faulted;           // radarless: the camera reports a fault
+  bool honda_camera_cruise_may_start;  // radarless: SET or RESUME was just held
+  uint32_t honda_set_resume_ts;        // radarless: last time SET or RESUME was held
+  uint32_t honda_acc_control_last_ts;  // radarless: last ACC_CONTROL (0x1C8) sent by openpilot
 
   uint8_t hyundai_last_button_interaction;  // button messages since the user pressed an enable button
   bool hyundai_main_button_prev;
