@@ -11,6 +11,7 @@ from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
+from openpilot.sunnypilot.selfdrive.controls.lib.catch_up import CatchUp
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
 from openpilot.sunnypilot.selfdrive.controls.lib.model_set_speed import ModelSetSpeed
 from openpilot.sunnypilot.selfdrive.controls.lib.sharp_curve_helper import SharpCurveHelper
@@ -51,6 +52,7 @@ class LongitudinalPlannerSP:
     self.shift_alert_helper = ShiftAlertHelper()
     self.sharp_curve_helper = SharpCurveHelper(CP)
     self.steering_curve_speed = SteeringCurveSpeed(CP, DT_MDL)
+    self.catch_up = CatchUp(CP, DT_MDL)
 
     # stock ACC with ICBM pressing the buttons: the driving model picks the speed, on top of the SCC vision curve rule
     self.stock_acc_buttons = not CP.openpilotLongitudinalControl and not CP_SP.pcmCruiseSpeed

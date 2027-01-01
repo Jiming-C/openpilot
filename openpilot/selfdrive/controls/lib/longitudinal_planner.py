@@ -123,6 +123,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
 
     output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
     self.e2e_accel_extra = float(output_a_target_e2e - sm['modelV2'].action.desiredAcceleration)
+    output_a_target_e2e = self.catch_up.update(sm, v_cruise, output_a_target_e2e)  # a RES tap
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop),
