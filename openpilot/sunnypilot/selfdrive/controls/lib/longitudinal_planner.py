@@ -8,6 +8,7 @@ See the LICENSE.md file in the root directory for more details.
 from openpilot.cereal import messaging, custom
 from opendbc.car import structs
 from openpilot.common.constants import CV
+from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
@@ -17,6 +18,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.shift_alert_helper import Shift
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
+from openpilot.sunnypilot.selfdrive.controls.lib.steering_curve_speed import CURVE_ACCEL_MIN, SteeringCurveSpeed
 from openpilot.sunnypilot.selfdrive.controls.lib.stop_hold import StopHold
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 from openpilot.sunnypilot.models.helpers import get_active_bundle
@@ -48,6 +50,7 @@ class LongitudinalPlannerSP:
     self.openpilot_longitudinal = CP.openpilotLongitudinalControl
     self.shift_alert_helper = ShiftAlertHelper()
     self.sharp_curve_helper = SharpCurveHelper(CP)
+    self.steering_curve_speed = SteeringCurveSpeed(CP, DT_MDL)
 
     # stock ACC with ICBM pressing the buttons: the driving model picks the speed, on top of the SCC vision curve rule
     self.stock_acc_buttons = not CP.openpilotLongitudinalControl and not CP_SP.pcmCruiseSpeed
@@ -107,6 +110,15 @@ class LongitudinalPlannerSP:
     self.source = min(targets, key=lambda k: targets[k][0])
     self.output_v_target, self.output_a_target = targets[self.source]
     return self.output_v_target, self.output_a_target
+
+  def slow_for_steering(self, sm: messaging.SubMaster, v_cruise: float, a_cruise_min: float) -> tuple[float, float]:
+    CC = sm['carControl']
+    steering = CC.enabled and CC.latActive and not CC.cruiseControl.override
+    v_curve = self.steering_curve_speed.update(sm['modelV2'], sm['vehicleParameters'].roll, sm['carState'].vEgo, steering)
+    if v_curve is None or v_curve >= v_cruise:
+      return v_cruise, a_cruise_min
+    self.output_v_target = v_curve  # longitudinalPlanSP.vTarget, so a drive's log shows it
+    return v_curve, min(a_cruise_min, CURVE_ACCEL_MIN)
 
   @property
   def model_picks_speed(self) -> bool:
